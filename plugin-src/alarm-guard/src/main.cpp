@@ -1,4 +1,4 @@
-// bhm-alarm-guard.asi - part of Bank Heist Mod. MIT License.
+// bhm-alarm-guard.asi - part of Bank Heist Mod. Free to use with public credit, see LICENSE.txt.
 //
 // When you cut a vault bank's alarm with the mod, the game still raises the vault alarm on its own: its robbery
 // script calls SCRIPT::_TRIGGER_ROBBERY_SITE_ALARM (0x458EBEB961382E0A, handler RVA 0x0446A810 in build 1.0.2.1,

@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.1.0
+
+New: **the Sinfrontera National Bank**, a heist of its own.
+
+- Key cards, guards and staff who react, an alarm box on the roof, a server room, and a vault in the basement that needs a
+  **breaching charge** from Yasmani (the first one is free, he gets in touch once you got away with a vault you drilled).
+- The bank is marked on the map with its own info card. After a robbery it closes for 3 game days.
+- One press takes a whole stack of the vault money, and a bag holds more at this bank (new plugin `bhm-heist.asi`).
+- A clean getaway gives 10 points toward Professional.
+- **The installer** builds the key cards from your own game files, and asks if you want a song of your own in the vault.
+- **A short guide** pops up the first time you play. VISE's menu > Bank Heist Mod > How this mod works shows it again.
+- **Reset all settings** in VISE's menu.
+- **Switches in VISE's menu:** the whole Sinfrontera heist (restart the game after changing it), the bigger bag, the music.
+
+**New license:** still free to use, change and share, but whoever publishes this mod or parts of it has to give credit in the
+public text of their page, not only in a README inside the download. See LICENSE.txt. 1.0.6 and older stay under MIT.
+
+New, adapted from **Perfect Heist** by Raptor Legend (a fork of this mod, MIT). No minigames from it.
+
+- **Loot in the small lockers.** After the vault, shoot open the small lockers: an empty one has a chance of real
+  game loot inside (gems or marked bills), up to 10 per robbery. Lockers the game already filled are left alone.
+  Settings `locker_fill`, `locker_max`, `locker_gems`.
+- **After a clean getaway the game counts the bank as robbed too**, like after its own heists (setting
+  `close_robbed_bank`).
+- **Criminal profile:** a clean getaway adds points toward **Professional** in the game's criminal profile
+  (setting `pro_points`, 0 = off).
+- **Yasmani takes cards:** charges are paid from your bank account first (with VISE 0.9.7 or newer as a real BuckMe payment), cash when the account is short
+  (setting `pay_card`).
+- **Missions first:** during a game mission the mod steps aside (no prompts, no wanted cap). A robbery already
+  started goes on (setting `pause_in_missions`).
+- **Lucia types at the security PC** while she cuts the alarm (setting `pc_typing`).
+
+New, our own:
+
+- **Languages:** the mod follows the game's language: English, German, French and Spanish; every other language shows
+  English. VISE's menu > Bank Heist Mod > Language sets it by hand.
+- **Two optional minigames for the 8 banks, off by default** (VISE's menu > Bank Heist Mod): find a code at the security
+  PC to cut the alarm, and turn mirrors at the server rack to wipe the recordings. With the second one on, shooting
+  the rack does nothing (settings `minigame_alarm`, `minigame_cctv`). Three lost rounds lock that system until you
+  have left the bank and its alarm and cameras are back to normal.
+
+Fixed:
+
+- **Switches in VISE's menu** no longer lose a click when you change two quickly.
+- **The vault door closes again.** After a robbery it stayed open for the rest of the session, so the same bank could not
+  be drilled a second time (player report). Once you have left the bank, the door closes and locks again.
+- **PlayStation controllers:** the drill rings show L2 / R2 (or L1 / R1) instead of LT / RT.
+
 ## 1.0.6
 
 Fixes from player reports on 1.0.5.

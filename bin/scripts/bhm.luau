@@ -1,8 +1,46 @@
 -- bhm.luau — Bank Heist Mod: rob the 8 bank vaults of Leonida yourself (VISE Luau script, GTA VI 1.0.2.1, single player)
--- Copyright (c) 2026 the Bank Heist Mod authors. MIT License (see LICENSE). Needs VISE 0.6.0; the vault alarm hook is bhm-alarm-guard.asi.
+-- Copyright (c) 2026 the Bank Heist Mod authors (SIEMIPIER). Free to use with public credit, see LICENSE.txt. Needs VISE 0.9.
+-- Locker loot, robbed-bank sites, criminal profile, card payment and the mission pause are adapted from Perfect Heist
+-- (Copyright (c) 2026 Raptor Legend, MIT License).
 
 local RELEASE = true
-local MOD_VERSION = "1.0.6"
+local MOD_VERSION = "1.1.0"
+
+local TR: any = { lang = "en", game = "en", force = nil, fold = false, t0 = 0.0, col = { de = 1, fr = 2, es = 3 },
+	names = { en = "English", de = "Deutsch", fr = "Français", es = "Español" }, order = { "en", "de", "fr", "es" } }
+require("bhm_words")({ TR = TR })
+TR.plain = { ["Ä"] = "AE", ["Ö"] = "OE", ["Ü"] = "UE", ["ä"] = "ae", ["ö"] = "oe", ["ü"] = "ue", ["ß"] = "ss", ["É"] = "E", ["È"] = "E", ["Ê"] = "E",
+	["À"] = "A", ["Â"] = "A", ["Ç"] = "C", ["Î"] = "I", ["Ô"] = "O", ["Û"] = "U", ["é"] = "e", ["è"] = "e", ["ê"] = "e", ["ë"] = "e", ["à"] = "a", ["â"] = "a", ["ç"] = "c",
+	["î"] = "i", ["ï"] = "i", ["ô"] = "o", ["ù"] = "u", ["û"] = "u", ["Á"] = "A", ["Í"] = "I", ["Ó"] = "O", ["Ú"] = "U", ["Ñ"] = "N", ["á"] = "a", ["í"] = "i",
+	["ó"] = "o", ["ú"] = "u", ["ñ"] = "n", ["¿"] = "", ["¡"] = "" }
+function TR.t(str: string): string
+	local c = TR.col[TR.lang]
+	local w = c and TR.words[str]
+	if not w then return str end
+	local out = w[c]
+	if TR.fold then out = string.gsub(out, "[\xC2-\xC3][\x80-\xBF]", TR.plain) end
+	return out
+end
+function TR.f(str: string, ...): string return string.format(TR.t(str), ...) end
+function TR.n(one: string, many: string, n: number): string return n == 1 and TR.t(one) or TR.f(many, n) end
+function TR.up(str: string): string
+	return (string.gsub(string.upper(str), "\xC3([\xA0-\xBE])", function(c: string): string
+		if c == "\xB7" then return "\xC3\xB7" end
+		return "\xC3" .. string.char(string.byte(c) - 32)
+	end))
+end
+function TR.read(): string
+	local ok, v = pcall(vise.native.call, "0x397CA033246E825A", "->i32")
+	if not ok or type(v) ~= "number" then return "en" end
+	TR.raw = v
+	if v >= 0 and v < 32 then return ({ [1] = "fr", [2] = "de", [4] = "es", [11] = "es" })[v] or "en" end
+	v = v % 4294967296
+	for code, l in { ["de"] = "de", ["de-de"] = "de", ["german"] = "de", ["fr"] = "fr", ["fr-fr"] = "fr", ["french"] = "fr",
+		["es"] = "es", ["es-es"] = "es", ["es-mx"] = "es", ["mx"] = "es", ["spanish"] = "es", ["mexican"] = "es" } do
+		if v == vise.joaat(code) % 4294967296 then return l end
+	end
+	return "en"
+end
 
 local CFG = {
 	dev_keys = false, -- Ctrl+Numpad set-up keys and Ctrl+arrow drill nudges (for mapping)
@@ -63,6 +101,23 @@ local CFG = {
 	sound_switch_delay = 0.6,      -- seconds in / out of the pink zone before the drill sound changes
 	drill_shake = 0.004,           -- how much the drill vibrates while it runs, in metres (0 = off)
 	hold_wanted = true,            -- in a bank whose alarm you cut, no wanted stars at all (unless a witness calls)
+	close_robbed_bank = true,      -- after a clean getaway the game counts the bank as robbed too (closed, like after its own heists)
+	pro_points_big = 10,           -- the same for the Sinfrontera National Bank
+	pro_points = 3,                -- clean getaway: points toward "Professional" in the game's criminal profile (0 = off)
+	locker_fill = 0.5,             -- small lockers you shoot open after the vault: chance of real loot in an empty one (0 = never)
+	locker_max = 10,               -- at most this many lockers get loot per robbery
+	locker_gems = 0.8,             -- of those: share with gems, the rest marked bills
+	minigame_alarm = false,        -- find a code at the security PC instead of waiting for the hack
+	big_heist = true,              -- false: no Sinfrontera heist and no breaching charge at Yasmani's (counts from the next start of the game)
+	vault_music = false, -- your own song plays in its big vault: scripts/bhm_sounds/vault_song.wav or .opus (the installer sets it up)
+	vault_music_volume = 0.6,      -- 0 to 1
+	big_closed_days = 3,           -- game days the Sinfrontera bank stays closed after you robbed it and got away; then the money is back
+	breach_price = 20000,          -- a breaching charge at Yasmani's (the first one is free)
+	big_bag_max = 140000,          -- dollars of marked bills from the big vault until a bag is full (one stack is $20,000)
+	big_bag = true,                -- at the Sinfrontera bank marked bills take less room in the bag (needs bhm-heist.asi)
+	minigame_cctv = false,         -- a mirror puzzle at the server rack instead of shooting it
+	pause_in_missions = true,      -- during a game mission the mod stays out of the way (a robbery already started goes on)
+	pc_typing = true,              -- Lucia types at the security PC while she cuts the alarm
 	jason_can_drill = false,       -- true lets Jason drill the vault too (UNTESTED: the drill clips are made for Lucia)
 	kit_required = true,           -- drilling needs Yasmani's vault kit and one charge per vault
 	kit_after_story = true,        -- Yasmani only gets in touch once the story mission VCIA Takedown is done
@@ -70,6 +125,7 @@ local CFG = {
 	charge_price = 2500,           -- price of one pack of charges
 	charges_per_pack = 2,          -- charges in one pack
 	charge_packs = { { 2, 2500 }, { 4, 4800 }, { 8, 9000 } }, -- Yasmani's list: { charges, price }
+	pay_card = true,               -- at Yasmani's: pay by card (bank account) first, cash when the account is short
 	yasmani_text_after = 20.0,     -- seconds before Yasmani's text (once; with kit_after_story: after the mission)
 	phone_text = false,            -- put Yasmani's text into the phone's Messages app (stays in your save); v1.20d: off for now
 	yasmani_words = "Got something for you to pick up at the store.", -- what Yasmani's message says
@@ -138,7 +194,26 @@ local N = {
 	DOOR_FLAGS = { "0x395269F19E3F424E", "u64,b,i32,i32,i32->" },
 	DOOR_SET_RATIO = { "0xD86113579EC79365", "u64,f32,b,i32->" },
 	DOOR_GET_RATIO = { "0x568293CB26F4DBBC", "u64->f32" },
+	DOOR_IS_LOCKED = { "0x3ADEA79DDF95AD81", "u64->b" },
+	DOOR_LOCK_STATE = { "0x1DE879FD25AF2169", "u64,i32->" },
+	ITEMSET_NEW = { "0xCCDFF9A55E50E9F7", "b->u64" },
+	ITEMSET_FREE = { "0xEFAB646D8ED43960", "u64->" },
+	ITEMSET_SIZE = { "0x539FE756AA0D1C8A", "u64->i32" },
+	ITEMSET_AT = { "0xF05489EDD8A5D1D3", "i32,u64->u64" },
+	ITEM_ENTITY = { "0x2B1050F111FB3F50", "u64->h" },
+	ATTACHED_TO = { "0x75A99B7EA928EC77", "h->h" },
+	IS_ATTACHED = { "0x40A63F48119529C5", "h->b" },
+	IS_MISSION_ENT = { "0xB24B442EEC7E6F09", "h->b" },
+	INV_CHILD = { "0xD4C7C4BB3265B7A0", "i32,buf,i32,buf->b" },
+	DETACH = { "0x4071352C9B321629", "h,b,b->" },
+	NEAR_POINT = { "0xF9ACE1E1A64A83B4", "v3,f32,u64,i32->i32" },
+	CARRIED_ALL = { "0xC5BC713F4A53174D", "h,u64->" },
+	INV_OF_OBJ = { "0x406BB357E4B54984", "h->i32" },
+	INV_LIST = { "0xC1A5C0029BF076F3", "i32,buf,buf->i32" },
+	INV_LIST_AT = { "0x2C0326487D05DB3C", "i32,i32,buf->b" },
+	INV_LIST_FREE = { "0xE6BD179ABD5D0CC5", "i32->b" },
 	ADD_CASH = { "VISE::_ADD_CASH", "u32,i64->i64" },
+	BANK_DEBIT = { "VISE::_BANK_DEBIT", "i64->i64" },
 	CREATE_OBJECT = { "VISE::_CREATE_OBJECT", "u64,v3,b->i32" },
 	REQ_MODEL = { "0x9DB903CF05D701C5", "u64,b->" },
 	MODEL_LOADED = { "0x622A2E49ED7C4747", "u64->b" },
@@ -147,6 +222,12 @@ local N = {
 	ENTITY_EXISTS = { "ENTITY::DOES_ENTITY_EXIST", "h->b" },
 	NEAREST_SITE = { "0x9CC1940246AC4957", "v3,f32,b,b->u32" },
 	RESET_SITE = { "0xEF59D745E01C1081", "u32->" },
+	SITE_INFO = { "0x31A680B23ADA811A", "u32,buf->b" },
+	SITE_STATE = { "0x4BE4B4294A8DD724", "u32,i32->" },
+	PRO_WHO = { "0x726FFB7950D1EB82", "->u32" },
+	PRO_GET = { "0xDBC5FD94E329B1B7", "u32->f32" },
+	PRO_SET = { "0x4FA3A918D3A62600", "u32,f32->" },
+	PRO_BROKEN = { "0x8E7E5529D775CC9F", "u32->i32" },
 	SET_VISIBLE = { "0x37B27ED0E86B4B03", "h,b->" },
 	SET_COLLISION = { "0xF6BAC47309907DF6", "h,b,b,b->" },
 }
@@ -163,10 +244,10 @@ local function resolve_names(): ()
 end
 pcall(resolve_names)
 
-local LOGN = 0
+local LOGN = { n = 0 }
 local function log_(msg: string): ()
-	LOGN = LOGN + 1
-	if LOGN > 8 then return end
+	LOGN.n = LOGN.n + 1
+	if LOGN.n > 8 then return end
 	vise.log("[bhm] " .. msg)
 end
 
@@ -319,8 +400,9 @@ local BUILTIN = {
 local function load_vaults(): ()
 	local ok, saved = pcall(vise.storage.get, "vaults")
 	saved = (ok and type(saved) == "table") and saved or {}
-	VAULTS = {}
+	table.clear(VAULTS)
 	for _, b in ipairs(BUILTIN) do VAULTS[#VAULTS + 1] = b end
+	if CFG.heist_on then VAULTS[#VAULTS + 1] = { door = { x = -969.34, y = -1258.70, z = 5.62, h = 1.2312 } } :: any end
 end
 
 local function save_vaults(): ()
@@ -384,17 +466,17 @@ if UI then
 				local ry = y + (i - 1) * step
 				local text, warn
 				if type(r) == "table" then
-					text, warn = tostring(r[1]) .. "   " .. tostring(r[2]), r[3]
+					text, warn = TR.t(tostring(r[1])) .. "   " .. TR.t(tostring(r[2])), r[3]
 				else
-					text, warn = tostring(r), false
+					text, warn = TR.t(tostring(r)), false
 				end
 				text = string.gsub(text, "%.$", "")
 				local o = { size = size, face = "condensed", capline = true, tracking = 1.1, align = "right",
 					color = warn and C.pink or { 240, 240, 244, 1 } }
 				local sh = table.clone(o)
 				sh.color = { 0, 0, 0, 0.6 }
-				UI.text(string.upper(text), right + 1.5, ry + 1.5, sh)
-				UI.text(string.upper(text), right, ry, o)
+				UI.text(TR.up(text), right + 1.5, ry + 1.5, sh)
+				UI.text(TR.up(text), right, ry, o)
 			end
 		end)
 	end)
@@ -489,6 +571,7 @@ local WP: { [string]: any } = {
 	pc = { id = nil, vi = 0, text = "", want = false, failed = 0.0 },
 	kit = { id = nil, vi = 0, text = "", want = false, failed = 0.0 },
 	box = { id = nil, vi = 0, text = "", want = false, failed = 0.0, pos = nil :: any },
+	rack = { id = nil, vi = 0, text = "", want = false, failed = 0.0 },
 	buy = { id = nil, vi = 0, text = "", want = false, failed = 0.0 },
 }
 local DRILL_P = WP.drill
@@ -500,6 +583,7 @@ end
 local function world_prompt(slot: string, vi: number, spot: any, ahead: number, up: number, text: string, dt: number): boolean
 	local P = WP[slot]
 	P.want = true
+	text = TR.t(text)
 	if not PromptLib or not spot or not spot.z then return false end
 	if P.id and (P.vi ~= vi or not PromptLib.exists(P.id)) then wp_drop(slot) end
 	if not P.id then
@@ -529,12 +613,13 @@ local HACK = { on = false, t = 0.0, done = 0.0, code = "", code_t = 0.0 }
 local ACQ = { t = 0.0, len = 3.2, title = "", sub = "",
 	m = { t = 0.0, len = 3.0, title = "", sub = "", warn = false } }
 function ACQ.say(title: string, sub: string?, warn: boolean?): ()
-	ACQ.m.title, ACQ.m.sub, ACQ.m.warn = string.upper(title), sub and string.upper(sub) or "", warn == true
+	ACQ.m.title, ACQ.m.sub, ACQ.m.warn = TR.up(TR.t(title)), sub and TR.up(TR.t(sub)) or "", warn == true
 	ACQ.m.t = ACQ.m.len
 end
 
 local function toast(msg: string): ()
 	log_(msg)
+	msg = TR.t(msg)
 	if UI then
 		local ok = pcall(function()
 			if OBJ then OBJ:set(msg, 5) else OBJ = UI.objective(msg, { time = 5 }) end
@@ -572,19 +657,24 @@ local function load_kit(): ()
 		KIT.drill = k.drill == true
 		KIT.charges = tonumber(k.charges) or 0
 		KIT.texted = k.texted == true
+		local kk, K = k :: any, KIT :: any
+		K.big, K.breach = kk.big == true, tonumber(kk.breach) or 0
+		K.gift = kk.gift == true or kk.big == true
+		K.soon, K.order = kk.soon == true, tonumber(kk.order) or 0
 	end
 	local ok2, sh = pcall(vise.storage.get, "shop")
 	if ok2 and type(sh) == "table" and type(sh.x) == "number" then SHOP = sh end
 	if SHOP == nil or SHOP.sign then SHOP = { x = -1220.53, y = 84.14, z = 1.06 } end
 end
 
-local UI_KEEP = 0.0
+local UI_KEEP = { t = 0.0 }
 local function notice(title: string, text: string): ()
+	text = TR.t(text)
 	local shown = false
 	if UI then
 		local okn, id = pcall(UI.notify, text, { title = title, seconds = 8 })
 		shown = okn and id ~= false and id ~= nil
-		if shown then UI_KEEP = 9.0 end
+		if shown then UI_KEEP.t = 9.0 end
 	end
 	if not shown and type(vise.gameui) == "table" then
 		local ok, avail = pcall(vise.gameui.available)
@@ -611,6 +701,7 @@ local function money(n: number): string
 end
 
 local function yas_say(line: string): ()
+	line = TR.t(line)
 	local sub = (vise :: any).subtitle
 	if type(sub) == "table" and type(sub.show) == "function" then
 		local ms = math.clamp(#line * 70, 3000, 9000)
@@ -641,7 +732,7 @@ local function yas_give(): ()
 		end
 	end)
 	if UI then
-		ACQ.title, ACQ.sub = "VAULT KIT ACQUIRED", string.format("DRILL + %d CHARGES", CFG.kit_gift_charges)
+		ACQ.title, ACQ.sub = TR.t("VAULT KIT ACQUIRED"), TR.f("DRILL + %d CHARGES", CFG.kit_gift_charges)
 		ACQ.t = ACQ.len
 	else
 		toast(string.format("Got the **vault drill** and **%d charges**.", CFG.kit_gift_charges))
@@ -650,25 +741,51 @@ end
 
 local function yas_buy(i: number): ()
 	local pack = CFG.charge_packs[i]
+	local breach = not pack and CFG.heist_on and (KIT :: any).big and i == #CFG.charge_packs + 1
+	if breach then pack = { 1, CFG.breach_price } end
 	if not pack then return end
 	local n, price = pack[1], pack[2]
-	local bal = nat(N.ADD_CASH, WALLET, 0)
-	if type(bal) ~= "number" or bal < 0 then
-		ACQ.tell("Purchase failed", "Could not read your cash", true, "Could not read your cash.")
-	elseif bal < price then
-		yas_say("That's " .. money(price) .. ". Come back when you got it.")
-		ACQ.tell("Not enough cash", money(price) .. " needed", true, "Not enough cash: " .. money(price) .. " needed.")
-	else
-		local after = nat(N.ADD_CASH, WALLET, -price)
-		if type(after) == "number" and after >= 0 then
-			KIT.charges = KIT.charges + n
-			save_kit()
-			yas_say("Pleasure doing business.")
-			ACQ.tell(string.format("%d drill charges bought", n), string.format("You have %d", KIT.charges), false,
-				string.format("Bought %d charges. You have %d.", n, KIT.charges))
-		else
-			ACQ.tell("Purchase failed", nil, true, "The purchase did not go through.")
+	local ACCOUNT = 0x545AA73A
+	local can, card = false, false
+	local cash = nat(N.ADD_CASH, WALLET, 0)
+	local bank = CFG.pay_card and nat(N.ADD_CASH, ACCOUNT, 0) or nil
+	if type(bank) == "number" and bank >= price then can, card = true, true
+	elseif type(cash) == "number" and cash >= price then can = true end
+	if not can then
+		if (type(cash) ~= "number" or cash < 0) and (type(bank) ~= "number" or bank < 0) then
+			ACQ.tell("Purchase failed", "Could not read your money", true, "Could not read your money.")
+			return
 		end
+		yas_say(TR.f("That's %s. Come back when you got it.", money(price)))
+		ACQ.tell("Not enough money", TR.f("%s needed", money(price)), true, "Not enough money on card or in cash: " .. money(price) .. " needed.")
+		return
+	end
+	local after = -1
+	if card then
+		local took = nat(N.BANK_DEBIT, price)
+		if took == nil then after = nat(N.ADD_CASH, ACCOUNT, -price)
+		elseif took == price then after = 0
+		elseif took == 0 and type(cash) == "number" and cash >= price then card, after = false, nat(N.ADD_CASH, WALLET, -price) end
+		log_("card: BuckMe answered " .. tostring(took))
+	else after = nat(N.ADD_CASH, WALLET, -price) end
+	if type(after) == "number" and after >= 0 then
+		if breach then
+			local K = KIT :: any
+			K.order = (K.order or 0) + 1
+			save_kit()
+			yas_say("All yours. It's right there on the counter.")
+			ACQ.tell("Breaching charge bought", "It's on his counter", false, string.format("Bought a breaching charge (%s). It's on his counter.", money(price)))
+			log_(string.format("Yasmani: breaching charge for %d, paid %s", price, card and "by card" or "in cash"))
+			return
+		end
+		KIT.charges = KIT.charges + n
+		save_kit()
+		yas_say("Pleasure doing business.")
+		ACQ.tell(TR.f("%d drill charges bought", n), TR.f(card and "Paid by card - you have %d" or "Paid in cash - you have %d", KIT.charges), false,
+			string.format("Bought %d charges (%s, %s). You have %d.", n, money(price), card and "card" or "cash", KIT.charges))
+		log_(string.format("Yasmani: %d charges for %d, paid %s", n, price, card and "by card" or "in cash"))
+	else
+		ACQ.tell("Purchase failed", nil, true, "The purchase did not go through.")
 	end
 end
 
@@ -682,15 +799,16 @@ end
 local function yas_game_list(): boolean
 	local rows = {}
 	for _, pk in ipairs(CFG.charge_packs) do
-		rows[#rows + 1] = string.format("%d Drill Charges   %s", pk[1], money(pk[2]))
+		rows[#rows + 1] = TR.f("%d Drill Charges   %s", pk[1], money(pk[2]))
 	end
-	rows[#rows + 1] = "Leave"
+	if CFG.heist_on and (KIT :: any).big then rows[#rows + 1] = TR.t("Breaching Charge") .. "   " .. money(CFG.breach_price) end
+	rows[#rows + 1] = TR.t("Leave")
 	local g = (vise :: any).gameui
 	if type(g) == "table" and type(g.text_set) == "function" then
 		local hashed, all = {}, true
 		for i, words in ipairs(rows) do
 			local hsh = vise.joaat("bhm_charge_row_" .. i)
-			local okt, set = pcall(g.text_set, hsh, string.upper(words))
+			local okt, set = pcall(g.text_set, hsh, TR.up(words))
 			if okt and set ~= false and set ~= nil then hashed[i] = hsh else all = false break end
 		end
 		if all then
@@ -704,6 +822,7 @@ local function yas_game_list(): boolean
 		on_select = function(i: number)
 			YAS.list = nil
 			if i <= #CFG.charge_packs then yas_buy(i) end
+			if CFG.heist_on and (KIT :: any).big and i == #CFG.charge_packs + 1 then yas_buy(i) end
 		end,
 		on_back = function() YAS.list = nil end,
 	})
@@ -718,7 +837,7 @@ end
 local function yas_open_list(): ()
 	if not UI or YAS.list then return end
 	if yas_game_list() then
-		yas_say(string.format("What you need? You got %d charge%s left.", KIT.charges, KIT.charges == 1 and "" or "s"))
+		yas_say(TR.n("What you need? You got 1 charge left.", "What you need? You got %d charges left.", KIT.charges))
 		return
 	end
 	local ok, err = pcall(function()
@@ -733,7 +852,7 @@ local function yas_open_list(): ()
 				local act = "bhm_pack" .. i
 				UI.input.bind(act, { keys[i] }, { pads[i] }, keys[i], pads[i])
 				local pk = CFG.charge_packs[i]
-				YAS.packs[i] = UI.hold(act, string.format("%d Drill Charges   %s", pk[1], money(pk[2])), {
+				YAS.packs[i] = UI.hold(act, TR.f("%d Drill Charges   %s", pk[1], money(pk[2])), {
 					time = 0.5, block = true, cap_top = up - (n - i + 1) * gap,
 					on_done = function()
 						yas_shop_close()
@@ -741,7 +860,17 @@ local function yas_open_list(): ()
 					end,
 				})
 			end
-			YAS.packs[n + 1] = UI.hold("back", "Leave", { time = 0.3, block = true, cap_top = up, on_done = yas_shop_close })
+			if CFG.heist_on and (KIT :: any).big then
+				UI.input.bind("bhm_pack4", { "4" }, { "RB" }, "4", "RB")
+				YAS.packs[n + 1] = UI.hold("bhm_pack4", TR.t("Breaching Charge") .. "   " .. money(CFG.breach_price), {
+					time = 0.5, block = true, cap_top = up - (n + 1) * gap,
+					on_done = function()
+						yas_shop_close()
+						yas_buy(#CFG.charge_packs + 1)
+					end,
+				})
+			end
+			YAS.packs[#YAS.packs + 1] = UI.hold("back", TR.t("Leave"), { time = 0.3, block = true, cap_top = up, on_done = yas_shop_close })
 		end
 		for _, h in ipairs(YAS.packs) do
 			h:show()
@@ -754,15 +883,15 @@ local function yas_open_list(): ()
 		return
 	end
 	YAS.list = "packs"
-	yas_say(string.format("What you need? You got %d charge%s left.", KIT.charges, KIT.charges == 1 and "" or "s"))
+	yas_say(TR.n("What you need? You got 1 charge left.", "What you need? You got %d charges left.", KIT.charges))
 end
 
 local function yas_tick(near: boolean, at_spot: boolean, buy_hold: boolean): ()
 	if not UI then return end
 	pcall(function()
 		local up = (UI.look.hints.cap_top or 991) - 220
-		YAS.take = YAS.take or UI.hold("extra", "Take the Vault Kit", { time = 1.0, on_done = yas_give, cap_top = up })
-		YAS.buy = YAS.buy or UI.hold("extra", "Buy Drill Charges", { time = 0.6, on_done = yas_open_list, cap_top = up })
+		YAS.take = YAS.take or UI.hold("extra", TR.t("Take the Vault Kit"), { time = 1.0, on_done = yas_give, cap_top = up })
+		YAS.buy = YAS.buy or UI.hold("extra", TR.t("Buy Drill Charges"), { time = 0.6, on_done = yas_open_list, cap_top = up })
 		local want_take = near and at_spot and KIT.texted and not KIT.drill
 		local want_buy = near and buy_hold and KIT.drill and YAS.list == nil and not YAS.pick and ACQ.t <= 0
 		if want_take then YAS.take:show() else YAS.take:hide() end
@@ -780,7 +909,7 @@ end
 local PHONE_CANDIDATES = { 0x7F8BA80D, 0x86F5101F, 0x03731E31, 0x810F3C3C }
 
 local function phone_words(hash: number): boolean
-	local ok, shown = pcall(vise.native.call, "VISE::_SET_TEXT_LABEL", "u32,str->b", hash, CFG.yasmani_words)
+	local ok, shown = pcall(vise.native.call, "VISE::_SET_TEXT_LABEL", "u32,str->b", hash, TR.t(CFG.yasmani_words))
 	return ok and shown == true
 end
 
@@ -963,12 +1092,13 @@ local function open_door(ped, door, v): boolean
 	end
 	local rx, ry, rz = nat(N.GET_ROT, ent, 2)
 	if type(rx) ~= "number" then rx, ry, rz = 0.0, 0.0, 0.0 end
-	local rec = { ent = ent, rot = { rx, ry, rz }, hidden = false }
+	local rec: any = { ent = ent, rot = { rx, ry, rz }, hidden = false, vault = v }
 	OPENED[#OPENED + 1] = rec
 
 	if CFG.door_system then
 		local id = nat(N.DOOR_FROM_ENTITY, ent)
 		if type(id) == "string" and id ~= "0x0000000000000000" and id ~= "0" then
+			CFG.shut_note(v, id, nat(N.DOOR_IS_LOCKED, id) == true)
 			nat(N.DOOR_FLAGS, id, true, 1, 0, 0)
 			vise.wait(0)
 			vise.wait(0)
@@ -1175,7 +1305,7 @@ end
 
 local function spawn_drill_prop(ped): ()
 	if not CFG.drill_prop then return end
-	LOGN = 0
+	LOGN.n = 0
 	local okr, res = pcall(vise.native.resolve, "VISE::_CREATE_OBJECT")
 	if not okr or not res then
 		log_("drill prop: VISE::_CREATE_OBJECT not available (VISE older than 0.5.2)")
@@ -1534,6 +1664,8 @@ if UI then
 		local GLOW_PINK, KEY_RIM, KEY_FACE = { 255, 140, 200, 0.4 }, { 28, 28, 33, 1 }, { 249, 249, 249, 1 }
 		local KEY_TEXT = { size = 14 / 0.7, face = "heavy", align = "center", capline = true, color = { 28, 28, 33, 1 } }
 		local KEY_SIZE_OK, BTN_WH = false, {} :: { [string]: { number } }
+		local PS_BTN: { [string]: string } = { btn_lt = "L2", btn_rt = "R2", btn_lb = "L1", btn_rb = "R1" }
+		local PS_TEXT = { size = 12 / 0.7, face = "heavy", align = "center", capline = true, color = { 28, 28, 33, 1 } }
 		local function gauge(cx: number, cy: number, val: number, zc: number, inside: boolean, btn_name: string, key: string)
 			local D = 104
 			local T = D * 5 / 64
@@ -1574,7 +1706,16 @@ if UI then
 						BTN_WH[btn_name] = { w, h }
 					end
 				end
-				Draw.icon(btn_name, cx - bw / 2, cy - bh / 2, bw, bh, WHITE)
+				local ps = PS_BTN[btn_name]
+				local okt, t = false, nil
+				if ps then okt, t = pcall((vise.input :: any).pad_type) end
+				if ps and okt and (t == "dualsense" or t == "dualshock") then
+					Draw.round_rect(cx - 19, cy - 12, 38, 24, 7, KEY_RIM)
+					Draw.round_rect(cx - 17, cy - 10, 34, 20, 6, KEY_FACE)
+					Draw.text(ps, cx, cy - 6, PS_TEXT)
+				else
+					Draw.icon(btn_name, cx - bw / 2, cy - bh / 2, bw, bh, WHITE)
+				end
 			else
 				local k, cap = 30, 14
 				Draw.round_rect(cx - k / 2, cy - k / 2, k, k, 5, KEY_RIM)
@@ -1673,6 +1814,7 @@ if UI then
 		local SHADOW = { 0, 0, 0, 0.55 }
 		local SH_O, SH_C = {} :: any, { 0, 0, 0, 1 }
 		local function shadowed(text: string, x: number, y: number, o: any)
+			text = TR.t(text)
 			table.clear(SH_O)
 			for k2, v2 in o do SH_O[k2] = v2 end
 			SH_C[4] = SHADOW[4] * ((o.color and o.color[4]) or 1)
@@ -1767,7 +1909,7 @@ if UI then
 			DG.l.size, DG.l.color, DG.r.size = size, WHITE, size
 			local pct = math.floor(p * 100)
 			if pct ~= DG.pct then DG.pct, DG.pct_s = pct, string.format("%d%%", pct) end
-			local title = SLOW.hold_paused and ("PAUSED - HOLD " .. string.upper(btn(CFG.key_interact, CFG.pad_interact))) or "DRILLING"
+			local title = SLOW.hold_paused and TR.f("PAUSED - HOLD %s", string.upper(btn(CFG.key_interact, CFG.pad_interact))) or "DRILLING"
 			shadowed(title, cx - bw / 2, by - cap - 10, DG.l)
 			shadowed(DG.pct_s, cx + bw / 2, by - cap - 10, DG.r)
 			Draw.rect(cx - bw / 2, by, bw, 5, DG.bar)
@@ -1804,6 +1946,7 @@ if UI then
 					GAUGE.bound, SLOW.rebind = true, false
 					pcall(UI.input.bind, "bhm_stop", { CFG.key_stop }, { CFG.pad_stop }, CFG.key_stop, CFG.pad_stop)
 				end
+				DG.hints[1][2] = TR.t("Stop drilling")
 				pcall(UI.hints, DG.hints)
 			end
 			local usep = MG.pad
@@ -1873,6 +2016,7 @@ local function open_vault(ped, vi: number): ()
 		ACQ.tell("Vault open", "Silent - step back, the door swings out", false, "Vault open. The alarm stayed silent. Step back - the vault door swings out.")
 	end
 	S.robbed[vi] = true
+	SLOW.site_remember(vi)
 	S.pending_open = vi
 	S.mode = "idle"
 	S.vault = nil
@@ -1936,6 +2080,8 @@ local HAND = { ent = nil :: any, bone = -1, grab = false :: any, mode = "carry",
 	fits = {
 		carry = { x = -0.10, y = 0.0, z = 0.35, rx = -75, ry = -15, rz = 30 },
 		look = { x = 0.12, y = 0.02, z = -0.05, rx = -90, ry = -60, rz = 30 },
+		c_carry = { x = 0.10, y = 0.02, z = 0.0, rx = -90, ry = 0, rz = 0 },
+		c_look = { x = 0.12, y = 0.02, z = -0.05, rx = -90, ry = -60, rz = 30 },
 	} :: any, fit = nil :: any }
 HAND.fit = HAND.fits.carry
 local function hand_bone(ped): number
@@ -1959,6 +2105,7 @@ local function hand_attach(ped): ()
 	nat(N.ATTACH, HAND.ent, ped, HAND.bone, f.x, f.y, f.z, f.rx, f.ry, f.rz, false, false, false, true, 2)
 end
 local function hand_use(mode: string, ped): ()
+	if HAND.thing then mode = "c_" .. mode end
 	HAND.mode = mode
 	HAND.fit = HAND.fits[mode]
 	hand_attach(ped)
@@ -1986,6 +2133,26 @@ local function counter_remove(): ()
 		nat(N.DELETE_OBJECT, buffer.fromstring(h))
 	end
 end
+COUNTER.fits = { drill = COUNTER.fit, charge = { fwd = 0.57, side = -0.04, yaw = 0, pitch = -90, roll = 0 } :: any }
+COUNTER.use = function(thing: string): ()
+	if (COUNTER.thing or "drill") == thing then return end
+	counter_remove()
+	COUNTER.thing, COUNTER.key, COUNTER.fails = thing, thing == "charge" and "0xB2B62A11DCDF59C3" or nil, 0
+	HAND.thing = thing == "charge"
+	local f = COUNTER.fits[thing]
+	if not f.up then
+		local function dims(key: string): (number, number)
+			local a, b = buffer.create(32), buffer.create(32)
+			pcall(vise.native.call, "0x2FAB58182347222A", "u64,buf,buf->", key, a, b)
+			return buffer.readf32(a, 4), buffer.readf32(b, 4)
+		end
+		local d0 = dims(DRILL_PROP_KEY)
+		local _, c1 = dims(COUNTER.key)
+		f.up = COUNTER.fits.drill.up + d0 + c1
+		log_(string.format("counter: the charge lies at up %.3f (drill low %.3f, charge foot %.3f)", f.up, d0, c1))
+	end
+	COUNTER.fit = f
+end
 local function counter_pose(ped): ()
 	local h = COUNTER.ent
 	if not h then return end
@@ -2003,8 +2170,8 @@ end
 local function drills_sweep(x: number, y: number, z: number, r: number): number
 	local n = 0
 	for _ = 1, 10 do
-		local h = nat(N.CLOSEST_OBJ, x, y, z, r, DRILL_PROP_KEY, "0x0000000000000000", false)
-			or nat(N.CLOSEST_OBJ, x, y, z, r, DRILL_PROP_KEY, "0x0000000000000000", true)
+		local h = nat(N.CLOSEST_OBJ, x, y, z, r, (COUNTER.key or DRILL_PROP_KEY), "0x0000000000000000", false)
+			or nat(N.CLOSEST_OBJ, x, y, z, r, (COUNTER.key or DRILL_PROP_KEY), "0x0000000000000000", true)
 		if not (h and vise.native.handle_valid(h) and nat(N.ENTITY_EXISTS, h) == true) then break end
 		nat(N.DELETE_OBJECT, buffer.fromstring(h))
 		n += 1
@@ -2021,12 +2188,12 @@ COUNTER.spawn = function(ped): boolean
 	local p = PICK_SPOT
 	if not p then return false end
 	drills_sweep(p.x, p.y, p.z + 0.5, 4.0)
-	nat(N.REQ_MODEL, DRILL_PROP_KEY, false)
+	nat(N.REQ_MODEL, (COUNTER.key or DRILL_PROP_KEY), false)
 	for _ = 1, 120 do
-		if nat(N.MODEL_LOADED, DRILL_PROP_KEY) == true then break end
+		if nat(N.MODEL_LOADED, (COUNTER.key or DRILL_PROP_KEY)) == true then break end
 		vise.wait(0)
 	end
-	local r = nat(N.CREATE_OBJECT, DRILL_PROP_KEY, p.x, p.y, p.z + 1.0, false)
+	local r = nat(N.CREATE_OBJECT, (COUNTER.key or DRILL_PROP_KEY), p.x, p.y, p.z + 1.0, false)
 	if r ~= 1 then
 		COUNTER.fails = (COUNTER.fails or 0) + 1
 		if COUNTER.fails == 1 or COUNTER.fails % 20 == 0 then
@@ -2036,8 +2203,8 @@ COUNTER.spawn = function(ped): boolean
 	end
 	for _ = 1, 180 do
 		vise.wait(0)
-		local h = nat(N.CLOSEST_OBJ, p.x, p.y, p.z + 1.0, 1.5, DRILL_PROP_KEY, "0x0000000000000000", true)
-			or nat(N.CLOSEST_OBJ, p.x, p.y, p.z + 1.0, 1.5, DRILL_PROP_KEY, "0x0000000000000000", false)
+		local h = nat(N.CLOSEST_OBJ, p.x, p.y, p.z + 1.0, 1.5, (COUNTER.key or DRILL_PROP_KEY), "0x0000000000000000", true)
+			or nat(N.CLOSEST_OBJ, p.x, p.y, p.z + 1.0, 1.5, (COUNTER.key or DRILL_PROP_KEY), "0x0000000000000000", false)
 		if h and vise.native.handle_valid(h) then
 			COUNTER.ent = h
 			COUNTER.kit = true
@@ -2045,7 +2212,7 @@ COUNTER.spawn = function(ped): boolean
 			nat(N.SET_COLLISION, h, false, false, false)
 			nat(N.FREEZE, h, true)
 			counter_pose(ped)
-			log_("pickup: the drill is on Yasmani's counter")
+			log_("pickup: the " .. (COUNTER.thing or "drill") .. " is on Yasmani's counter")
 			return true
 		end
 	end
@@ -2078,7 +2245,7 @@ COUNTER.pickup = function(ped): boolean
 			vise.wait(0)
 		end
 	end
-	yas_say("There it is. Careful, it's heavier than it looks.")
+	yas_say(HAND.thing and "Easy with that. Don't drop it." or "There it is. Careful, it's heavier than it looks.")
 	local steps = TOOL.grab_at < 0
 		and { { T_ENTER, TOOL.side }, { T_BASE, "base", 0.95, grab }, { T_EXIT, "exit_front" } }
 		or { { T_ENTER, TOOL.side }, { T_BASE, "base" }, { T_EXIT, "exit_front", TOOL.grab_at, grab, TOOL.cut } }
@@ -2089,8 +2256,10 @@ COUNTER.pickup = function(ped): boolean
 	if not HAND.ent then grab() end
 	hand_use("look", ped)
 	local function rev()
+		if HAND.thing then return end
 		local px, py, pz = nat(N.GET_ENTITY_COORDS, ped, true)
 		if type(px) == "number" and type(vise.audio) == "table" then
+			SLOW.ear()
 			pcall(vise.audio.play_at, "bhm_sounds/drill_start.wav", px, py, pz + 1.0, { near = 2, far = 20, volume = 0.8 })
 		end
 	end
@@ -2106,6 +2275,430 @@ COUNTER.pickup = function(ped): boolean
 end
 
 local MAP = { grab = false, page = "main", on = false, sel = 1, fire = nil :: string?, status = {} :: { string }, bank = "" }
+function SLOW.scan_near(ped, x: number, y: number, z: number, r: number): { any }
+	local pm = tostring(nat(N.GET_ENTITY_MODEL, ped))
+	local list, seen = {}, {}
+	for typ = 0, 4 do
+		local set = nat(N.ITEMSET_NEW, true)
+		if set ~= nil then
+			nat(N.NEAR_POINT, x, y, z, r, set, typ)
+			local sz = tonumber(nat(N.ITEMSET_SIZE, set)) or 0
+			for i = 0, math.min(sz, 400) - 1 do
+				local item = nat(N.ITEMSET_AT, i, set)
+				local e = item ~= nil and nat(N.ITEM_ENTITY, item) or nil
+				if e ~= nil and vise.native.handle_valid(e) then
+					local m = tostring(nat(N.GET_ENTITY_MODEL, e))
+					local ex, ey, ez = nat(N.GET_ENTITY_COORDS, e, true)
+					ex, ey, ez = tonumber(ex) or 0, tonumber(ey) or 0, tonumber(ez) or 0
+					local key = string.format("%s %.3f %.3f %.3f", m, ex, ey, ez)
+					if m ~= pm and not seen[key] then
+						seen[key] = true
+						list[#list + 1] = { e = e, m = m, x = ex, y = ey, z = ez,
+							d = math.sqrt((ex - x) ^ 2 + (ey - y) ^ 2 + (ez - z) ^ 2) }
+					end
+				end
+			end
+			nat(N.ITEMSET_FREE, set)
+		end
+	end
+	table.sort(list, function(a, b) return a.d < b.d end)
+	return list
+end
+SLOW.SG_ITEM = { BDC9610CA967B2BB = "7465B636", ["96CBFC2474941578"] = "26A61AB8", CD618C56171950A2 = "59D07DB0" }
+SLOW.sg_no, SLOW.sg_wait = setmetatable({}, { __mode = "k" }) :: any, setmetatable({}, { __mode = "k" }) :: any
+function SLOW.stack_save(): ()
+	local out, part, size = {}, {}, 0
+	for _, g in SLOW.sg or {} do
+		if not SLOW.sg_no[g] then
+			SLOW.sg_id = (SLOW.sg_id or 0) + 1
+			SLOW.sg_no[g] = SLOW.sg_id
+		end
+		local t = {}
+		for _, o in g do t[#t + 1] = o.hex end
+		part[#part + 1] = string.format("%X=%s:%s", SLOW.sg_no[g], g[1].item, table.concat(t, ","))
+		if #part >= 20 then out[#out + 1] = table.concat(part, ";") part = {} end
+	end
+	out[#out + 1] = table.concat(part, ";")
+	local ev = (vise :: any).events
+	if not ev then return end
+	for k, w in out do pcall(ev.emit, "bhm_heist_stacks", { s = k == 1 and "1" or nil, g = w, e = k == #out and "1" or nil }) end
+end
+require("bhm_heist")({ ACQ = ACQ, ANIM_BLEND = ANIM_BLEND, CFG = CFG, KIT = KIT, LOGN = LOGN, MAP = MAP, N = N, RELEASE = RELEASE, S = S, SLOW = SLOW, STATUS = STATUS, TR = TR, UI = UI, UI_KEEP = UI_KEEP, VAULTS = VAULTS, WP = WP, YAS = YAS, anim_once = anim_once, anim_params = anim_params, dist = dist, j32 = j32, log_ = log_, nat = nat, nearest_vault = nearest_vault, notice = notice, pad_axis = pad_axis, pad_down = pad_down, pad_just = pad_just, pad_on = pad_on, player = player, save_kit = save_kit, save_state = function(...) return save_state(...) end, toast = toast, world_prompt = world_prompt, wp_drop = wp_drop, yas_say = yas_say })
+pcall(function() vise.events.on("bhm_heist_here", function(d: any)
+	SLOW.NAT.here = type(d) == "table" and d or {}
+	LOGN.n = 0
+	log_(string.format("plugin bhm-heist: map card %s, bigger bag %s", tostring(SLOW.NAT.here.map), tostring(SLOW.NAT.here.bag)) .. ", closed message " .. tostring(SLOW.NAT.here.tip) .. ", whole stacks " .. tostring(SLOW.NAT.here.stack))
+end) end)
+function SLOW.nat_place(step: number): ()
+	local T = SLOW.NAT
+	if not T.list then
+		T.list = {}
+		local rank = {}
+		for i, w in { "low", "med", "medium", "high" } do
+			rank[vise.joaat("bankvault" .. w)], rank[vise.joaat("bank" .. w)] = i * 10, i
+		end
+		local best = -1
+		for _, loc in T.banks do
+			local b = buffer.create(1024)
+			if SLOW.gar_call("0x6C86541175C8A400", "i32,i32,buf->b", loc, 0, b) == true then
+				local vault = SLOW.gar_call("0xD4D69ABE605E6C2A", "i32,u32->u32", loc, 0xE23067E6) or 0
+				local size = SLOW.gar_call("0xD4D69ABE605E6C2A", "i32,u32->u32", loc, 0x383A8519) or 0
+				local has = SLOW.gar_call("0x583F7E82D7AEF40D", "i32,u32->i32", loc, 0xC24C3F65) or 0
+				local state = SLOW.gar_call("0x9F423A432B425A7F", "u32->i32", loc) or 0
+				local e = { loc = loc, n = (rank[vault] or 0) + (rank[size] or 0) }
+				T.list[#T.list + 1] = e
+				if e.n > best then best, T.pick = e.n, #T.list end
+				LOGN.n = 0
+				log_(string.format("map card: bank %d = 0x%08X, words 0x%08X, vault 0x%08X, size 0x%08X, has %d, state %X, rank %d", #T.list, loc, buffer.readu32(b, 12), vault, size, has, state, e.n))
+			end
+		end
+		local ok, keep = pcall(vise.storage.get, "big_card")
+		for i, e in T.list do if ok and keep == e.loc then T.pick = i end end
+	end
+	if step ~= 0 and #T.list > 0 then
+		T.pick = ((T.pick or 1) - 1 + step) % #T.list + 1
+		pcall(vise.storage.set, "big_card", T.list[T.pick].loc)
+	end
+	local e = T.list[T.pick or 0]
+	LOGN.n = 0
+	if e then SLOW.nat_worth(e.loc) end
+	LOGN.n = 0
+	log_(e and string.format("map card: takes the rows of bank %d of %d, place 0x%08X", T.pick, #T.list, e.loc) or "map card: the game gave no bank to borrow from")
+end
+function SLOW.nat_worth(loc: number): ()
+	local T = SLOW.NAT
+	T.worth = nil
+	local id = SLOW.gar_call("0x583F7E82D7AEF40D", "i32,u32->i32", loc, 0x7A4BEC4F) or 0
+	if id < 0 then id += 4294967296 end
+	local size = SLOW.gar_call("0xD4D69ABE605E6C2A", "i32,u32->u32", loc, 0x383A8519) or 0
+	local vault = SLOW.gar_call("0xD4D69ABE605E6C2A", "i32,u32->u32", loc, 0xE23067E6) or 0
+	local b = buffer.create(1024)
+	if id == 0 or SLOW.gar_call("0xCE1480EC0FB9D9B8", "u32,u32,u32,b,buf->b", id, size, vault, true, b) ~= true then log_("map card: the game gave no take value") return end
+	local out, ints, floats = {}, {}, {}
+	for i = 0, 63 do
+		local n, f = buffer.readu32(b, i * 4), buffer.readf32(b, i * 4)
+		if n ~= 0 then out[#out + 1] = string.format("%d:%08X", i, n) end
+		if n >= 1000 and n <= 100000000 then ints[#ints + 1] = { i, n } end
+		if f == f and f >= 1000 and f <= 100000000 then floats[#floats + 1] = { i, f } end
+	end
+	log_("map card: take value answer " .. table.concat(out, " "))
+	local list, float = #floats >= 2 and floats or ints, #floats >= 2
+	for k = 1, #list - 1 do
+		local lo, hi = list[k], list[k + 1]
+		if lo[2] < hi[2] and hi[2] < lo[2] * 10 then
+			local cents = lo[2] >= 1000000 and 100 or 1
+			local function put(v: number): number
+				local w = buffer.create(4)
+				if float then buffer.writef32(w, 0, v * cents) else buffer.writeu32(w, 0, v * cents) end
+				return buffer.readu32(w, 0)
+			end
+			T.worth = { id = id, lo_at = lo[1] + 1, hi_at = hi[1] + 1, put = put }
+			log_(string.format("map card: take value %d - %d in cells %d and %d%s", lo[2], hi[2], lo[1], hi[1], float and " (float)" or ""))
+			return
+		end
+	end
+	log_("map card: the two numbers of the take value were not found")
+end
+pcall(function() vise.events.on("bhm_heist_bag", function()
+	local T = SLOW.NAT
+	if T.rep == 3 and T.last then T.inbag = T.last T.t = 0.0 else T.fresh = true end
+end) end)
+function SLOW.nat_got(money: number): ()
+	local T = SLOW.NAT
+	T.got = (T.got or 0) + money
+	if T.fresh then T.fresh, T.inbag = nil, 0 end
+	T.inbag, T.last = (T.inbag or 0) + money, money
+	T.t, T.rep = 0.0, 3
+	LOGN.n = 0
+	log_(string.format("bigger bag: $%d of $%d in this bag, $%d in all", T.inbag, CFG.big_bag_max, T.got))
+end
+function SLOW.bag_group(): number
+	local T = SLOW.NAT
+	if not T.group then
+		local ok, g = pcall(vise.storage.get, "bag_group")
+		T.group = ok and tonumber(g) or 0
+	end
+	return T.group
+end
+function SLOW.nat_say(blip: number, bag: boolean): ()
+	local T = SLOW.NAT
+	local e = T.list and T.list[T.pick or 0]
+	local function h(n: number): string return string.format("%X", n) end
+	local w = T.worth
+	local sum = 0
+	for _, s in w and SLOW.vm_spots() or {} do sum += math.max(0, SLOW.vm_need(s)) * 4000 end
+	if w and sum ~= T.sum then
+		T.sum = sum
+		log_(string.format("map card: $%d on the tables", sum))
+	end
+	pcall(vise.events.emit, "bhm_heist", { stoff = "E00", ston = SLOW.REST.closed and "800" or "0", worth = h(w and w.id or 0), loat = h(w and w.lo_at or 0), hiat = h(w and w.hi_at or 0), lo = h(w and w.put(sum) or 0), hi = h(w and w.put(sum) or 0), blip = h(e and blip or 0), place = h(e and e.loc or 0), name = h(SLOW.MARK.name), desc = h(T.worded and T.desc or 0x39A0AD05),
+		lit = h(T.lit), bag = bag and "1" or "0", group = h(SLOW.bag_group()), here = SLOW.CLOSED_TIP.near and blip ~= 0 and "1" or "0", hello = not T.here and "1" or nil })
+end
+SLOW.REST = { words = "Sinfrontera National Bank is closed after a robbery. Come back in a few days." } :: any
+function SLOW.game_minute(): number?
+	local function g(h: string): number? return tonumber(SLOW.gar_call(h, "->i32") or 0) end
+	local y, m, d = g("0x73B5B7451EC9235D") or 0, (g("0x86154E53D2BB1703") or 0) + 1, g("0x3ABB7F5A20D02869") or 0
+	if y < 1900 then return nil end
+	if m <= 2 then y -= 1 m += 12 end
+	local days = 365 * y + y // 4 - y // 100 + y // 400 + (153 * (m - 3) + 2) // 5 + d
+	return days * 1440 + (g("0x3D4E6E6637D30DF7") or 0) * 60 + (g("0x47DC2440B1E9DDCE") or 0)
+end
+function SLOW.rest_save(): ()
+	local took = {}
+	for spot, piles in SLOW.vm_took do for pile in piles do took[#took + 1] = { s = spot, p = pile } end end
+	pcall(vise.storage.set, "big_robbed", SLOW.REST.at and { at = SLOW.REST.at, took = took } or {})
+end
+function SLOW.rest_end(why: string): ()
+	local V = SLOW.REST
+	V.at, V.closed = nil, false
+	SLOW.NAT.got, SLOW.NAT.base = 0, nil
+	SLOW.vm_done, SLOW.vm_took, SLOW.vm_chk, SLOW.vm_lost_n = {}, {}, {}, {}
+	SLOW.rest_save()
+	SLOW.rest_sign(false)
+	LOGN.n = 0
+	log_("closed bank: open again, " .. why)
+	local ped = player()
+	if ped and SLOW.sg then
+		for _, s in SLOW.vm_spots() do if SLOW.vm_base[s.id] then SLOW.vm_wipe(ped, s) end end
+		SLOW.stack_save()
+	end
+end
+function SLOW.rest_sign(on: boolean): ()
+	local V, id = SLOW.REST, SLOW.MARK.id
+	if not id or V.sign_on == (on and id or nil) then return end
+	if not V.sign then
+		local ok, h = pcall(vise.storage.get, "clock_name")
+		V.sign = ok and tonumber(h) or SLOW.MODS[1]
+	end
+	SLOW.gar_call(on and "0x40E921D099D2C9B5" or "0xC2873E904FA62842", "i32,u32->b", id, V.sign)
+	V.sign_on = on and id or nil
+end
+SLOW.MODS = {} :: any
+for _, w in { "clock", "unavailable", "decay", "locked", "complete" } do SLOW.MODS[#SLOW.MODS + 1] = vise.joaat("blip_modifier_" .. w) end
+function SLOW.big_away(): ()
+	local V, ped = SLOW.REST, player()
+	if not ped then return end
+	local okd, dead = pcall(vise.native.call, "ENTITY::IS_ENTITY_DEAD", "h->b", ped)
+	if okd and dead == true then V.away = nil log_("big bank: no getaway, she died") return end
+	if (tonumber(nat(N.GET_WANTED, ped)) or 0) > 0 or nat(N.WITNESSES, ped) == true then return end
+	V.away = nil
+	if not V.clean then ACQ.tell("Getaway", "But the cameras recorded you", true, "Big bank: getaway - but the cameras recorded you.") return end
+	SLOW.clean_crimes(ped, "nobody after you")
+	SLOW.clean_left = 15
+	if not SLOW.reward(CFG.pro_points_big, "Clean getaway") then
+		ACQ.tell("Clean getaway", "The cameras have nothing on you", false, "Big bank: clean getaway - the cameras have nothing on you.")
+	end
+end
+function SLOW.rest_tick(x: number, y: number, z: number, near: boolean): ()
+	local V = SLOW.REST
+	local now = SLOW.game_minute()
+	if not now then return end
+	if V.at == nil and not V.read then
+		V.read = true
+		local ok, d = pcall(vise.storage.get, "big_robbed")
+		if ok and type(d) == "table" and type(d.at) == "number" then
+			V.at = d.at
+			for _, e in type(d.took) == "table" and d.took or {} do
+				SLOW.vm_took[e.s] = SLOW.vm_took[e.s] or {}
+				SLOW.vm_took[e.s][e.p] = true
+			end
+		end
+	end
+	if not V.at and next(SLOW.vm_took) ~= nil and not near then
+		V.at = now
+		SLOW.rest_save()
+		LOGN.n = 0
+		log_("closed bank: robbed, she is away, closed for " .. CFG.big_closed_days .. " days")
+		V.away, V.clean = true, V.wiped == true or SLOW.cards.wiped == true
+	end
+	if V.at and now < V.at then SLOW.rest_end("an older save is loaded") end
+	if V.at and now - V.at >= CFG.big_closed_days * 1440 and not near then SLOW.rest_end("the days are over") end
+	if near then V.wiped = nil end
+	if V.away then SLOW.big_away() end
+	V.closed = V.at ~= nil
+	SLOW.rest_sign(V.closed)
+	if V.closed then
+		local d = math.sqrt((x + 940) ^ 2 + (y + 1249) ^ 2)
+		if d < 9.0 and not V.told then
+			V.told = true
+			local ok, id = pcall(function() return (vise :: any).gameui.notice("tip", "", TR.t(V.words), nil, 7) end)
+			if not (ok and type(id) == "number") then toast(V.words) end
+		elseif d > 25.0 then V.told = false end
+	end
+end
+function SLOW.bag_report(when: string): ()
+	local ped = player()
+	local set = ped and nat(N.ITEMSET_NEW, false)
+	if not set then return end
+	nat(N.CARRIED_ALL, ped, set)
+	local n, out = tonumber(nat(N.ITEMSET_SIZE, set)) or 0, {}
+	for i = 0, math.min(n, 12) - 1 do
+		local item = nat(N.ITEMSET_AT, i, set)
+		local e = item ~= nil and nat(N.ITEM_ENTITY, item) or nil
+		if e == nil or not vise.native.handle_valid(e) then out[#out + 1] = "[?]" continue end
+		local inv = nat(N.INV_OF_OBJ, e)
+		if type(inv) ~= "number" or inv == -1 then out[#out + 1] = "[" .. tostring(nat(N.GET_ENTITY_MODEL, e)) .. ", no inventory]" continue end
+		local filt, cnt = buffer.create(64), buffer.create(8)
+		for k = 0, 8 do buffer.writei32(filt, k * 4, -1) end
+		buffer.writei32(filt, 0x34, -1)
+		local slot, by, pieces = nat(N.INV_LIST, inv, filt, cnt), {}, 0
+		if type(slot) == "number" and slot >= 0 then
+			for k = 0, math.min(buffer.readi32(cnt, 0), 60) - 1 do
+				local rec = buffer.create(128)
+				if nat(N.INV_LIST_AT, slot, k, rec) == true then
+					local id = string.format("%08X", buffer.readu32(rec, 0x10))
+					by[id] = (by[id] or 0) + buffer.readi32(rec, 0x30)
+					local guid, kid = buffer.create(64), buffer.create(256)
+					buffer.copy(guid, 0, rec, 0, 56)
+					for c = 0, 99 do
+						if nat(N.INV_CHILD, inv, guid, c, kid) ~= true then break end
+						pieces += 1
+					end
+				end
+			end
+			nat(N.INV_LIST_FREE, slot)
+		end
+		local t = {}
+		for id, q in by do t[#t + 1] = id .. " x" .. q end
+		out[#out + 1] = string.format("[%s: %s, %d pieces in it]", tostring(nat(N.GET_ENTITY_MODEL, e)), #t > 0 and table.concat(t, ", ") or "empty", pieces)
+	end
+	nat(N.ITEMSET_FREE, set)
+	LOGN.n = 0
+	log_(string.format("bags %s: %d thing(s) carried %s", when, n, table.concat(out, " ")))
+	local okr, room = pcall(vise.native.call, "0x356EA71DCEC88712", "->i32")
+	local alive = 0
+	for _, L in SLOW.NPC.live do if L.e then alive += 1 end end
+	log_(string.format("bags: free places for people %s, ours there %d", okr and tostring(room) or "?", alive))
+	pcall(vise.events.emit, "bhm_heist", { look = "1" })
+end
+function SLOW.nat_tick(dt: number, x: number, y: number, z: number): ()
+	local T = SLOW.NAT
+	T.t -= dt
+	if T.t > 0 then return end
+	T.t = 1.0
+	if not T.list then SLOW.nat_place(0) end
+	local near = (x + 960) ^ 2 + (y + 1240) ^ 2 < (CFG.leave_radius * 2) ^ 2
+	T.got = T.got or 0
+	SLOW.rest_tick(x, y, z, near)
+	if near and not T.base and (x + 960) ^ 2 + (y + 1240) ^ 2 < 900 then T.base = true pcall(SLOW.bag_report, "before the first stack") end
+	if T.rep then
+		T.rep -= 1
+		if T.rep <= 0 then T.rep = nil pcall(SLOW.bag_report, "after $" .. T.got) end
+	end
+	SLOW.nat_say(SLOW.MARK.id or 0, CFG.big_bag and near and (T.inbag or 0) < CFG.big_bag_max - 20000)
+end
+SLOW.gar = { on = false, t = 0 } :: any
+function SLOW.gar_size(m: string): (number, number, number)
+	local a, b = buffer.create(32), buffer.create(32)
+	pcall(vise.native.call, "0x2FAB58182347222A", "u64,buf,buf->", m, a, b)
+	return buffer.readf32(b, 0) - buffer.readf32(a, 0), buffer.readf32(b, 4) - buffer.readf32(a, 4), buffer.readf32(b, 8) - buffer.readf32(a, 8)
+end
+function SLOW.gar_find(ped, m: any): any
+	local best, seen = nil, {}
+	LOGN.n = 0
+	for _, up in { 0.0, 0.6 } do
+		for deg = 0, 350, 10 do
+			local r = math.rad(deg)
+			local e, hp = SLOW.ray(ped, m.x, m.y, m.z + up, m.x - math.sin(r) * 9, m.y + math.cos(r) * 9, m.z + up)
+			if e and hp and not seen[e] then
+				seen[e] = true
+				local model = SLOW.model_of(e)
+				local w, d, h = SLOW.gar_size(model)
+				local id = nat(N.DOOR_FROM_ENTITY, e)
+				local has = type(id) == "string" and id ~= "0x0000000000000000" and id ~= "0"
+				local wide, thin = math.max(w, d), math.min(w, d)
+				LOGN.n = 0
+				log_(string.format("garage: %s at %d deg, %.1f m, size %.2f x %.2f x %.2f, door id %s", model, deg,
+					dist(m.x, m.y, m.z, hp.x, hp.y, hp.z), w, d, h, tostring(id)))
+				if wide > 2.4 and wide < 12 and thin < 1.0 and h > 1.8 and h < 7 then
+					local score = wide + (has and 100 or 0)
+					if not best or score > best.score then best = { e = e, id = has and id or nil, h = h, score = score, model = model } end
+				end
+			end
+		end
+		vise.wait(0)
+	end
+	return best
+end
+SLOW.GAR_MODEL = "0xB2EFDA3CC04CCBD2"
+SLOW.GAR_BLAST = 4.5
+function SLOW.gar_restore(m: any): ()
+	local G = SLOW.gar
+	if m then
+		for _, hard in { true, false } do SLOW.gar_call("0x8909DEC5C0C7567A", "v3,f32,u64,b->", m.x, m.y, m.z, 12.0, SLOW.GAR_MODEL, hard) end
+	end
+	if G.door and G.door.id then nat(N.DOOR_SET_RATIO, G.door.id, 0.0, true, 2) end
+end
+function SLOW.gar_free(): ()
+	local D = SLOW.gar.door
+	if not D or not D.id then return end
+	nat(N.DOOR_LOCK_STATE, D.id, 0)
+	nat(N.DOOR_FLAGS, D.id, true, 0x380001, 0, 0)
+end
+function SLOW.gar_open(why: string): ()
+	local G = SLOW.gar
+	if not G.door or not G.door.id then return end
+	SLOW.gar_free()
+	G.opening = 300
+	LOGN.n = 0
+	log_("garage: opened by " .. why)
+end
+function SLOW.gar_tick(ped, x: number, y: number, z: number): ()
+	if SLOW.REST.closed then return end
+	local G = SLOW.gar
+	G.t -= 1
+	if G.t <= 0 then
+		G.t = 120
+		G.mark = nil
+		local ok, marks = SLOW.heist_data("heist_marks")
+		if ok and type(marks) == "table" then for _, m in marks do if type(m) == "table" and m.kind == "garage_btn" then G.mark = m end end end
+		G.near = G.mark ~= nil and dist(x, y, z, G.mark.x, G.mark.y, G.mark.z) < 60.0
+		if G.near then
+			if not G.restored then
+				G.restored = true
+				SLOW.gar_restore(G.mark)
+			end
+			if not G.door then
+				local okp, D = SLOW.heist_data("garage_prop")
+				if okp and type(D) == "table" and type(D.x) == "number" and type(D.id) == "string" then
+					G.door = D
+				elseif dist(x, y, z, G.mark.x, G.mark.y, G.mark.z) < 25.0 then
+					local f = SLOW.gar_find(ped, G.mark)
+					if f and f.id then
+						local fx, fy, fz = nat(N.GET_ENTITY_COORDS, f.e, true)
+						if type(fx) == "number" then
+							G.door = { id = f.id, model = f.model, size_h = f.h, x = fx, y = fy, z = fz }
+							pcall(vise.storage.set, "garage_prop", G.door)
+						end
+					end
+				end
+				if G.door then
+					LOGN.n = 0
+					log_(string.format("garage: door %s at %.1f, %.1f, %.1f - unblocked, the game's own button works", G.door.id, G.door.x, G.door.y, G.door.z))
+				end
+			end
+			SLOW.gar_free()
+		end
+	end
+	if not G.near or not G.door then return end
+	if G.opening then
+		G.opening -= 1
+		if G.opening % 30 == 10 then nat(N.DOOR_SET_RATIO, G.door.id, 1.0, false, 2) end
+		if G.opening <= 0 then
+			G.opening = nil
+			LOGN.n = 0
+			log_("garage: ratio now " .. tostring(nat(N.DOOR_GET_RATIO, G.door.id)))
+		end
+		return
+	end
+	for _, tag in { 1, 58 } do
+		if SLOW.gar_call("0x27D3446F29D227B9", "i32,v3,f32->b", tag, G.door.x, G.door.y, G.mark.z + 0.5, SLOW.GAR_BLAST) == true then
+			local r = tonumber(nat(N.DOOR_GET_RATIO, G.door.id)) or 0
+			if r < 0.5 then SLOW.gar_open(tag == 1 and "a sticky bomb" or "a breaching charge") end
+			return
+		end
+	end
+end
 
 local SCAN_ACC = 0.0
 local GUARD = { on = false, t = 0.0, n = 0, hold = false, max = 5 }
@@ -2221,6 +2814,62 @@ function STORY.past(dt: number): boolean
 	return false
 end
 
+SLOW.shut = {} :: any
+function SLOW.shut_save(): ()
+	local out = {}
+	for vi, d in SLOW.shut do out[#out + 1] = { vi = vi, id = d.id, locked = d.locked } end
+	pcall(vise.storage.set, "doors_open", out)
+end
+function CFG.shut_note(v: any, id: string, locked: boolean): ()
+	local vi = v and table.find(VAULTS, v)
+	if not vi then return end
+	local old = SLOW.shut[vi]
+	SLOW.shut[vi] = { id = id, locked = locked or (old ~= nil and old.locked), n = 0 }
+	SLOW.shut_save()
+end
+do
+	local ok, d = pcall(vise.storage.get, "doors_open")
+	if ok and type(d) == "table" then
+		for _, o in d do
+			if type(o) == "table" and type(o.vi) == "number" and type(o.id) == "string" then SLOW.shut[o.vi] = { id = o.id, locked = o.locked == true, n = 0 } end
+		end
+	end
+end
+function SLOW.shut_far(x: number, y: number, z: number): ()
+	for i = #OPENED, 1, -1 do
+		local r: any = OPENED[i]
+		local d = r.vault and r.vault.door
+		if d and dist(x, y, z, d.x, d.y, d.z) > CFG.leave_radius then
+			if r.door_id then
+				nat(N.DOOR_SET_RATIO, r.door_id, 0.0, false, 2)
+			elseif vise.native.handle_valid(r.ent) and nat(N.ENTITY_EXISTS, r.ent) == true then
+				nat(N.FREEZE, r.ent, false)
+				nat(N.SET_COLLISION, r.ent, true, true, true)
+				nat(N.SET_VISIBLE, r.ent, true)
+			end
+			table.remove(OPENED, i)
+			log_("vault door: you left the bank, it closes again")
+		end
+	end
+end
+function SLOW.shut_near(vi: number, near: number): ()
+	local d = SLOW.shut[vi]
+	if not d or S.robbed[vi] or S.pending_open == vi or S.mode ~= "idle" then return end
+	for _, r in OPENED do if (r :: any).door_id == d.id then return end end
+	local r = nat(N.DOOR_GET_RATIO, d.id)
+	if type(r) == "number" and math.abs(r) > 0.02 and d.n < 80 then
+		if d.n % 4 == 0 then nat(N.DOOR_SET_RATIO, d.id, 0.0, false, 2) end
+		d.n += 1
+		return
+	end
+	if near > 12.0 then return end
+	if d.locked then nat(N.DOOR_FLAGS, d.id, true, 1, 1, 0) end
+	log_(string.format("vault %d door: closed again, ratio %s, locked %s", vi, tostring(r), tostring(nat(N.DOOR_IS_LOCKED, d.id))))
+	SLOW.shut[vi] = nil
+	SLOW.dopen[vi] = nil
+	SLOW.shut_save()
+end
+
 SLOW.dopen = {}
 function SLOW.door_open(ped, vi: number, v, dt: number): boolean
 	local c = SLOW.dopen[vi]
@@ -2254,6 +2903,7 @@ function SLOW.absolve_tick(ped): ()
 	SLOW.absolve_wait = false
 	SLOW.clean_crimes(ped, "nobody after you")
 	SLOW.clean_left = 15
+	SLOW.reward(CFG.pro_points, "Clean getaway")
 end
 function SLOW.clean_again(ped, dt: number): ()
 	SLOW.clean_t = (SLOW.clean_t or 0) + dt
@@ -2300,10 +2950,13 @@ local shop_line: string? = nil
 local FAR = { on = false, t = 1.0, r = 75.0 }
 local EMPTY_LINES = {}
 local function quiet_here(x: number, y: number, z: number): boolean
+	if SLOW.REST.away or next(SLOW.NPC.live) ~= nil then return false end
 	if S.mode ~= "idle" or S.pending_open or HACK.on or HACK.done > 0 or MAP.on or CFG.dev_keys then return false end
+	if next(SLOW.TRY) ~= nil then return false end
 	if GUARD.on or GUARD.hold or #OPENED > 0 or ACQ.t > 0 or ACQ.m.t > 0 or S.toast_t > 0 or (S.obj_t or 0) > 0 then return false end
 	if next(S.robbed) ~= nil or next(S.alarm_off) ~= nil or next(S.footage_off) ~= nil then return false end
 	if YAS.list ~= nil or YAS.pick or COUNTER.ent ~= nil or HAND.ent ~= nil then return false end
+	if SLOW.typing or #SLOW.FILL.made > 0 then return false end
 	if SLOW.absolve_wait or (SLOW.clean_left or 0) > 0 then return false end
 	if nearest_vault(x, y, z, FAR.r) then return false end
 	if SHOP and dist(x, y, z, SHOP.x, SHOP.y, SHOP.z) <= FAR.r then return false end
@@ -2311,23 +2964,354 @@ local function quiet_here(x: number, y: number, z: number): boolean
 	return true
 end
 
+SLOW.FILL = { q = {} :: { any }, spots = {} :: { any }, made = {} :: { any }, asked = false,
+	wall = "0xAC811E2FB2108556", boxes = { "0xE4A78CEC641A1112", "0xA46BCC5B8CC063F4" },
+	cash = "0xCD618C56171950A2", gems = "0x69C287D1C3AEC28E",
+	loot = {
+		"0xC7C9683ED955DFAE", "0x30310B5AE0CB1AA4", "0xC5A418B61A19EE87", "0xD9D20D66C1F566C0", "0xD3D3CFCA17D54A6D", "0x7C2A6834E8126EBC",
+		"0xCFC2061A2F863A6C", "0x04AEB13B59C6E82E", "0x5BB1AE42914D08D8", "0x431D7D57B87B378B", "0x2575665343C693A1", "0x027F7D402D6E72C6",
+		"0x511584C421A8E33D", "0xABBC0CD7075A8806", "0x1C98EAD6BDF2E1C0", "0x157AF4612453B94D", "0xE80FA4F45C021B76", "0x5470C83CD5D34AB5",
+		"0xEFFFD54F1D2716A5", "0x87404901322AE615", "0xB8F7F201163058E3", "0x02F0A54EDC3001D2", "0xA696888355E27D7A", "0x835467D409DEC45F",
+		"0xA52EB6EE3D6D2989", "0x4AC0C875D0CA22B7", "0x6AEB78E1D02E5460", "0x7B6FEE9FCA26241B", "0x8670CFF00E6A21A2", "0x12607DC663ABA62B",
+		"0x553E0B96439B7133", "0xA58F01EEDEA115E1", "0x36B249628227C613", "0xC8EBED70ABE6C7A3", "0x6E0051F4509277B7", "0x96CBFC2474941578",
+		"0xBDC9610CA967B2BB", "0xCD618C56171950A2", "0xBD2A16E130122F21", "0x12ED3C80EFE31982", "0xDFBAD4AE3DE8D159", "0xC245A457A083B27E",
+		"0xD272163847A7E566", "0x700A7B9C80F38305", "0x016D1AEB8A3E48D9", "0xE9B93D92C153ECB5", "0x3599C138B724163D", "0xC02B1330023C3C80",
+		"0x33812FEADA58AB2F", "0xCBB396010E97BBD7", "0x53F5C08B01E85891", "0x9DD354F039C69EC7", "0xDDDCF9C971EFC8D6", "0x43D7F2A355812703",
+		"0x99B4D5245434442A", "0x984F3DE9F93EE2CD", "0x4622341466E1FC28", "0x6CE1C77FC589BB0A", "0xAB291F1A62BEA86E", "0xB70B0947AD626E7B",
+		"0xFD9524DB2F9E8205", "0x4BE895B7477AA36D", "0xDB571EC1D236377B", "0x6617D8869E9FB710", "0x69C287D1C3AEC28E", "0xEDE127ABF12E9D32",
+		"0x829A6A27DD16B256", "0xEAC5CEF31D1D305D", "0x61BB9BF638014684", "0xC6A6113C2A8959A1", "0xAC5D0B28C1F6FA64", "0x45075705CC9B5130",
+		"0x74EFFD6EDC188807", "0xE469D8051CD462C4", "0xF1F19320D4AE81EE", "0xB1DD460FE6E62BEF", "0xFA161DCB900A9258", "0xC8BBEB480E43AB44",
+		"0x948126A18D535287", "0x6B8A49D58760F47B", "0x874395619D7154EA", "0x65D943A461954265", "0xCD54D8DFD62038EC", "0x5C326CD71A2E708D",
+		"0xE6CF196F34C8891E", "0xE3827BCEDEDAF9E6", "0x62A5397F8EF19F47", "0xFEB687F05F668B2D", "0x3ACB277CF79A37B2", "0x39C1F616D04E11E6",
+		"0xEC2CD56AA352595B", "0xC2AF22DA1DFBF013", "0xC25BCF927B3C3022", "0xE8F3AE49843C38A3", "0x2DA4072112343E0F", "0xAE5B79177A968498",
+		"0x4C2D6B9B0289C890", "0x0B3602A3CBB4B3C7", "0xBFBE1F3F93A833CE", "0xFF8B3E411C1167FA", "0xC96D64D0BC1F5C56", "0x213AA1F7B0845B0B",
+		"0x4A543B4CBC6C0C83", "0x7D70BEC5A5387907", "0xDE13AF301EE7E397", "0x411529DFA70F0826", "0x2BB078243368D79B", "0x9BC373C8FACDF075",
+		"0x1C2DD82D1452E9FB", "0x925FE2D690EE519F", "0xC14E0D0278ACCDA4", "0x95AF6A8E855DF338", "0x6035749AC4139137", "0x41054BB62A72C184",
+		"0x7C5A02ED6570C399", "0x1E9400161524EE6D", "0x1C855826A2F5AFD2", "0xAC1E7338AB198C8E", "0xE26DFC73F93B57C0", "0x2404839A23947A30",
+		"0x9BCBE90817360D1A", "0x236919E55A2F6956", "0x30F7B02D4308A168", "0x98D776DCAB6FE0ED", "0x9AFAF447BC1C96CE", "0xFBE7A0A7D75D8BCB",
+		"0xFBC74DA20F40423A", "0x6BE6672496CB1ADA", "0xEDF226BDECAD13E9", "0x9DC39A3EE8BFF591", "0x7028CDB93BB82548", "0xEE2D64A931532A79",
+		"0xAC0D7BEF9C9804C7", "0x3262AF799F4256B0", "0x780D34CA17DD268C", "0xCED5A017FA6A2C9F", "0x9BDEAD2FDBB494AB", "0x52D38534A0CBDA9D",
+		"0x87158C198ED5847D", "0xB8332A1FE58BBBE5", "0xF638699B0D21B98E", "0x767D8C9098EBA3AE", "0x0B27F31D60A35201", "0x8BC412577E254F4D",
+		"0x3CD0FB9012983D63", "0x573170C776ED1B37", "0x2695DBAD08642C13", "0xCD9EBF3EB5AFC126", "0x3599B79B4F0E2AB1", "0xF1245EA5F5417FCB",
+		"0xABAA2C79CB0F5EDC", "0xABAA27E4E327F32C", "0x74755A92DD1AF8E8", "0xA518D6DC1179B9BE", "0xBB5ED1E0C1B81E14", "0x9299CB3BAF0623E0",
+		"0x10971A2D91887CE8", "0xECB750FA16E48A15", "0xCA3D1140C610471F", "0x80939A7D642026F0", "0xCF401F1574C4DCCC", "0xEA25E4FF5818FB02",
+		"0x6015259DC161C3B1", "0x381ABB59DEFECB36", "0xDEBC49E32D51FEA7", "0x81D1446432C248DA", "0x15139100C3264604", "0xA9D07EFF4C8C2BD3",
+		"0xFBD6767189E79FD7", "0xCC49653CA89E7856", "0x0C8BD86BA2414B35", "0x6ECA459002E6AB17", "0xB133DD68681E47E6", "0x00F9A4E7D615EFAB",
+		"0x52A8146D048E377F", "0x3678CF35C3A425B8", "0x6C00709E9E7EA450", "0xE0E79A942FE47901", "0xEB20CCF9E20A45E8", "0x487BEFFAF4956610",
+		"0x02EE69B8D83DC9AD", "0xEAE8E3A3756BD62E", "0x416271DB8B6E1F37", "0x5ED0DE1F61F75D51", "0xA6F23023D0252F8E", "0xAF67CE8A6A4FDB04",
+		"0xC1E86424F1CECDCB", "0xB3378AB85DE9E166", "0xB2C19A7049F9C5AB", "0x50FFEDFD1E072396", "0xF13972907929244D", "0xF40688934D08F508",
+		"0x8F60140FF705A341", "0xFAC30A996732A3F1", "0xC278E526D92A4F0C", "0xEAC83181A182AAAE", "0x469760037144CCB4", "0x482B36F9313E2381",
+		"0x32A76E4D3DC29C0E", "0xBB57A5ECE4B7BDC1", "0xA72C773CC75195F6", "0xEC04EA63BEC22302", "0x47F147C481712832", "0x44E32B2C09F77DEE",
+		"0x9A4384230EBB2B11", "0x3AF8F7FDB4624662", "0xB5830C0B19B19B15", "0x31A39E901CF8A1E0", "0x3D4E6BAB298C4404", "0x6400BAAC1F0E6FCC",
+		"0xDF1B1A0786278C9C", "0xE8FDDEEB91AE4AF3", "0x6141F469A30D7A68", "0xD39A6963F2650FB5", "0xE21E936483AAA52E", "0x7475CF12A70F63A0",
+		"0xBD1A9B240250278D", "0x550AFCF066DFCD33", "0xB99790C7B0BD7BE9", "0x7795F744C7EA9EAB", "0x1B5C3BB49E81530B", "0x5C9FFF05286B9054",
+		"0x5028F5B83E364D18", "0x6B58CA7138F6819A", "0x7A14F2F38548AEB7", "0x6B9EF4A0594238CC", "0x4D59533840BD4C6D", "0x6F30E2D2D291506E",
+		"0xCD86B441BF06884A", "0x7DAF62A15C4762F4", "0x89BFA0CC9F8FEE26", "0xE021D46233012D51", "0x19B6868FF30B2A5C", "0x38D594D67231B5E3",
+		"0xBE5DF6901672317A", "0x892FA7F8E9AF9CA9", "0xBEE66D3D1E04FBD2", "0x2ED3EE33ED341BB8", "0x0A72316A154ED3DC", "0x0BFF230EA48D183A",
+		"0x75E5091F00937DAB", "0x9B3B085FA81A1E2C", "0xEF0E41BF77FF0880", "0xF39C66B122D440B1", "0x0F9AD4AE26839A80", "0x88D08EC933D1A04C",
+		"0x43B79C4FE23EC459", "0xA3C3545CDECDAA3C", "0x01562FD6ACE829C9", "0xE2DE160ED8CD10C7", "0xA1D4316986F67948", "0x3C9505901757566A",
+		"0x3CE38E8B9614E598", "0x5F99F9E7ED86C391", "0xDC7CE92A3A44B3DE", "0x2035B2DB76704308", "0xD7A291FA6F10405B", "0x9D2F2608BEE30465",
+		"0x4F90BA394C93F049", "0x1BA065CABD498193", "0xD2CC05B1FD0C4990", "0xDB074155EC59BB12", "0x084A601BAD8B21BA", "0x684E9E02C2D3DADF",
+		"0x65DD0D4A9217254B", "0xFAD3AA4D58CAA593", "0x66F7326C4DA64C21", "0x1CF5FF086CF6A253", "0x27D177B62588F5C5", "0xF3A314AE974B8C75",
+	 } }
+function SLOW.fill_clear(): ()
+	for _, o in ipairs(SLOW.FILL.made) do
+		if o.ent and vise.native.handle_valid(o.ent) and nat(N.ENTITY_EXISTS, o.ent) == true then nat(N.DELETE_OBJECT, buffer.fromstring(o.ent)) end
+	end
+	SLOW.FILL.q, SLOW.FILL.spots, SLOW.FILL.made = {}, {}, {}
+end
+function SLOW.fill_near(p: any, r: number, key: string): any
+	local e = nat(N.CLOSEST_OBJ, p.x, p.y, p.z, r, key, "0x0000000000000000", false)
+		or nat(N.CLOSEST_OBJ, p.x, p.y, p.z, r, key, "0x0000000000000000", true)
+	return e and vise.native.handle_valid(e) and e or nil
+end
+function SLOW.fill_shot(p: any): ()
+	local F = SLOW.FILL
+	if #F.q < 20 then F.q[#F.q + 1] = { x = p.x, y = p.y, z = p.z, t = 1.0, tries = 0 } end
+	if not F.asked then
+		F.asked = true
+		nat(N.REQ_MODEL, F.cash, false)
+		nat(N.REQ_MODEL, F.gems, false)
+	end
+end
+function SLOW.fill_ray(ped, q: any, x: number, y: number, z: number): (string?, any, any)
+	local dx, dy, dz = q.x - x, q.y - y, q.z - (z + 0.5)
+	local k = 1 + 0.4 / math.max(0.3, math.sqrt(dx * dx + dy * dy + dz * dz))
+	local probe = nat(N.LOS_PROBE, x, y, z + 0.5, x + dx * k, y + dy * k, z + 0.5 + dz * k, -1, ped, 4)
+	if type(probe) ~= "number" or probe == 0 then return nil, nil, nil end
+	local hit, hpos, hnorm, hent = buffer.create(64), buffer.create(64), buffer.create(64), buffer.create(16)
+	nat(N.SHAPE_RESULT, probe, hit, hpos, hnorm, hent, false)
+	local e = buffer.tostring(hent)
+	if buffer.readi32(hit, 0) == 0 or not vise.native.handle_valid(e) then return nil, nil, nil end
+	local m = nat(N.GET_ENTITY_MODEL, e)
+	return type(m) == "string" and "0x" .. string.upper(string.sub(m, 3)) or nil,
+		{ x = buffer.readf32(hpos, 0), y = buffer.readf32(hpos, 4), z = buffer.readf32(hpos, 8) }, e
+end
+function SLOW.fill_open(ped, q: any, x: number, y: number, z: number): boolean
+	local F = SLOW.FILL
+	if not q.at then
+		local m, at, e = SLOW.fill_ray(ped, q, x, y, z)
+		for _, k in ipairs(F.loot) do
+			if k == m then log_("locker: already full, seen " .. k) return true end
+		end
+		local box = m == F.boxes[1] or m == F.boxes[2]
+		if not at or (m ~= F.wall and not box) then
+			q.tries += 1
+			q.t = 0.5
+			if q.tries >= 8 then log_("locker: view blocked by " .. tostring(m)) return true end
+			return false
+		end
+		for _, s in ipairs(F.spots) do
+			if dist(s.x, s.y, s.z, q.x, q.y, q.z) < 0.2 then return true end
+		end
+		F.spots[#F.spots + 1] = q
+		local deep = dist(q.x, q.y, q.z, at.x, at.y, at.z)
+		q.at = { x = q.x, y = q.y, z = q.z }
+		q.hole = m == F.wall and deep > 0.08 and deep < 0.8 and { x = at.x, y = at.y, z = at.z } or nil
+		log_(string.format("locker %d: ray hits %s, %.2f m behind the shot", #F.spots, box and "its door" or "the wall", deep))
+	end
+	local at = q.at
+	local where = string.format("shot (%.2f, %.2f, %.2f)", q.x, q.y, q.z)
+	local from = q.k or 1
+	for i = from, math.min(#F.loot, from + 44) do
+		local k = F.loot[i]
+		if nat(N.OBJ_EXISTS, at.x, at.y, at.z, 0.25, k, false) == true then
+			log_("locker: already full, " .. k .. ", " .. where)
+			return true
+		end
+	end
+	q.k = from + 45
+	if q.k <= #F.loot then return false end
+	if q.roll == nil then q.roll, q.gems = math.random() < CFG.locker_fill, math.random() < CFG.locker_gems end
+	if #F.made >= CFG.locker_max then log_("locker: enough loot for this vault") return true end
+	if not q.roll then log_("locker: stays empty, " .. where) return true end
+	local gems = q.gems
+	local key = gems and F.gems or F.cash
+	if nat(N.MODEL_LOADED, key) ~= true then log_("locker: model not loaded yet") q.t = 0.5 q.tries += 1 return q.tries >= 8 end
+	local dx, dy = x - at.x, y - at.y
+	local d = math.max(0.1, math.sqrt(dx * dx + dy * dy))
+	local o = { x = at.x + dx / d * 0.15, y = at.y + dy / d * 0.15, z = at.z + 0.05, key = key, t = 0.3, n = 0 } :: any
+	if q.hole then o.x, o.y, o.z = (at.x + q.hole.x) / 2, (at.y + q.hole.y) / 2, at.z end
+	local ok = nat(N.CREATE_OBJECT, key, o.x, o.y, o.z, false) == 1
+	log_("locker: " .. (gems and "gems" or "cash") .. " created=" .. tostring(ok) .. ", " .. where)
+	if ok then F.made[#F.made + 1] = o end
+	return true
+end
+function SLOW.fill_tick(ped, x: number, y: number, z: number, dt: number): ()
+	local F = SLOW.FILL
+	for i = #F.q, 1, -1 do
+		local q = F.q[i]
+		q.t -= dt
+		if q.t <= 0 and SLOW.fill_open(ped, q, x, y, z) then table.remove(F.q, i) end
+	end
+	for _, o in ipairs(F.made) do
+		if not o.done then
+			o.t -= dt
+			if o.t <= 0 then
+				o.t = 1.0
+				if not o.ent then
+					o.ent = SLOW.fill_near(o, 0.8, o.key)
+					o.n += 1
+					if not o.ent and o.n >= 5 then o.done = true log_("locker: object not found") end
+				elseif not vise.native.handle_valid(o.ent) or nat(N.ENTITY_EXISTS, o.ent) ~= true then
+					o.ent, o.done = nil, true
+					log_("locker: object taken")
+				elseif not o.told then
+					o.told = true
+					local ex, ey, ez = nat(N.GET_ENTITY_COORDS, o.ent, true)
+					if type(ex) == "number" then log_(string.format("locker: object asked (%.2f, %.2f, %.2f), rests at (%.2f, %.2f, %.2f)", o.x, o.y, o.z, ex, ey, ez)) end
+				end
+			end
+		end
+	end
+end
+
+SLOW.close = {} :: { [number]: any }
+SLOW.site_of = {} :: { [number]: number }
+SLOW.BANK_SITE, SLOW.SITE_ROBBED = 0x3A15DB98, 3
+function SLOW.site_info(id: number)
+	local b = buffer.create(1024)
+	if nat(N.SITE_INFO, id, b) ~= true then return nil, nil end
+	return buffer.readu32(b, 32), buffer.readu32(b, 36), buffer.readf32(b, 8), buffer.readf32(b, 12)
+end
+function SLOW.neighbour(vi: number, sx: number, sy: number): boolean
+	local d = VAULTS[vi].door
+	local mine = (d.x - sx) ^ 2 + (d.y - sy) ^ 2
+	for i = 1, #VAULTS do
+		local o = VAULTS[i].door
+		local gap = (o.x - sx) ^ 2 + (o.y - sy) ^ 2
+		if i ~= vi and gap < mine and gap < 10000 then return true end
+	end
+	return false
+end
+function SLOW.site_remember(vi: number): ()
+	local d = VAULTS[vi] and VAULTS[vi].door
+	if not d then return end
+	local id = nat(N.NEAREST_SITE, d.x, d.y, d.z, 100.0, false, false)
+	if type(id) == "number" and id > 0 and id < 4294967295 then
+		SLOW.site_of[vi] = id
+		local kind, state = SLOW.site_info(id)
+		log_(string.format("robbery site of vault %d: %d, kind 0x%08X, state %s", vi, id, tonumber(kind) or 0, tostring(state)))
+	end
+end
+function SLOW.close_bank(vi: number): ()
+	if not CFG.close_robbed_bank then return end
+	local d = VAULTS[vi] and VAULTS[vi].door
+	if d and (d.x + 960) ^ 2 + (d.y + 1240) ^ 2 < 3600 then return end
+	if not SLOW.site_of[vi] then SLOW.site_remember(vi) end
+	local id = SLOW.site_of[vi]
+	if id then SLOW.close[vi] = { id = id, n = 0 } else log_("close bank " .. vi .. ": no robbery site found") end
+end
+function SLOW.close_tick(dt: number): ()
+	SLOW.close_t = (SLOW.close_t or 0) - dt
+	if SLOW.close_t > 0 then return end
+	SLOW.close_t = 1.0
+	for vi, c in pairs(SLOW.close) do
+		c.n += 1
+		local kind, before, sx, sy = SLOW.site_info(c.id)
+		if kind then
+			SLOW.close[vi] = nil
+			SLOW.site_of[vi] = nil
+			if SLOW.neighbour(vi, sx, sy) then
+				log_("close bank " .. vi .. ": site " .. c.id .. " belongs to the bank next door, left open")
+			elseif kind ~= SLOW.BANK_SITE then
+				log_(string.format("close bank %d: site %d is not a bank (0x%08X)", vi, c.id, kind))
+			elseif before == SLOW.SITE_ROBBED then
+				log_("close bank " .. vi .. ": the game has it as robbed already")
+			else
+				nat(N.SITE_STATE, c.id, SLOW.SITE_ROBBED)
+				local _, after = SLOW.site_info(c.id)
+				log_("close bank " .. vi .. ": site " .. c.id .. " state " .. tostring(before) .. " -> " .. tostring(after))
+			end
+		elseif c.n >= 60 then
+			SLOW.close[vi] = nil
+			log_("close bank " .. vi .. ": site " .. c.id .. " did not answer, left as it is")
+		end
+	end
+end
+
+function SLOW.reward(points: number, title: string): boolean
+	if points <= 0 then return false end
+	local who = nat(N.PRO_WHO)
+	if who ~= vise.joaat("jason") and who ~= vise.joaat("lucia") then return false end
+	local old = nat(N.PRO_GET, who)
+	if type(old) ~= "number" or old ~= old or old >= 10 then return false end
+	if (tonumber(nat(N.PRO_BROKEN, who)) or 0) >= 3 then return false end
+	nat(N.PRO_SET, who, math.min(10, old + points))
+	local new = nat(N.PRO_GET, who)
+	log_(string.format("criminal profile: %.1f -> %s", old, tostring(new)))
+	if type(new) == "number" and new > old then
+		local n = math.max(1, math.floor(new - old + 0.5))
+		ACQ.tell(title, TR.f("Criminal profile +%d", n), false, string.format("%s: criminal profile +%d.", title, n))
+		return true
+	end
+	return false
+end
+
+function SLOW.mission_pause(dt: number): boolean
+	SLOW.mclock = (SLOW.mclock or 0) + dt
+	SLOW.mission_t = (SLOW.mission_t or 0) - dt
+	if SLOW.mission_t <= 0 then
+		SLOW.mission_t = 0.5
+		local st = (vise :: any).story
+		if CFG.pause_in_missions and type(st) == "table" and type(st.is_mission_active) == "function" then
+			local ok, on = pcall(st.is_mission_active)
+			if ok and on == true then SLOW.mission_seen = SLOW.mclock end
+		end
+	end
+	local busy = SLOW.mission_seen ~= nil and SLOW.mclock - SLOW.mission_seen < 3.0
+	if SLOW.paused then
+		if busy then return true end
+		SLOW.paused = false
+		log_("mission over: mod resumed")
+		return false
+	end
+	if not busy or S.mode ~= "idle" or S.pending_open or next(S.robbed) ~= nil or HACK.on or SLOW.CODE.on or SLOW.MIR.on then return false end
+	if SLOW.absolve_wait or (SLOW.clean_left or 0) > 0 then return false end
+	SLOW.paused = true
+	log_("mission active: mod paused")
+	if CFG.heist_on and SLOW.HEIST.calm > 0 then
+		local lucia = player()
+		if lucia then pcall(SLOW.heist_pack, lucia, true) end
+	end
+	if GUARD.hold then
+		GUARD.hold = false
+		nat(N.SET_MAX_WANTED, GUARD.max)
+	end
+	if GUARD.on then
+		GUARD.on = false
+		pcall(vise.storage.set, "alarm_guard", 0)
+	end
+	for slot, P in WP do if P.id then wp_drop(slot) end end
+	pcall(yas_shop_close)
+	pcall(yas_tick, false, false, false)
+	S.hud_lines, STATUS.lines, STATUS.badges = EMPTY_LINES, EMPTY_LINES, nil
+	ACQ.t, ACQ.m.t, S.toast_t, S.obj_t = 0, 0, 0, 0
+	UI_KEEP.t = math.max(UI_KEEP.t, 1.0)
+	return true
+end
+
+SLOW.POSE = "ambient@scenarios@stand@counter@computer@female_a@average@base"
+function SLOW.type_on(ped, pc: any): ()
+	if not CFG.pc_typing or not pc or pc.auto or SLOW.typing then return end
+	if type(pc.h) ~= "number" then return end
+	local gun = nat(N.GET_SELECTED_WEAPON, ped)
+	if type(gun) == "number" and gun ~= 0 and gun ~= 0xA2719263 then
+		SLOW.type_gun = gun
+		nat(N.SET_CURRENT_WEAPON, ped, 0xA2719263, true, 0, false, false, 0)
+	end
+	nat(N.SET_COORDS, ped, pc.x, pc.y, pc.z, false, false, false, 0.0)
+	nat(N.SET_ENTITY_HEADING, ped, pc.h)
+	nat(N.REQ_ANIM_DICT, j32(SLOW.POSE))
+	SLOW.typing, SLOW.type_t, SLOW.posed = true, 3.0, false
+end
+function SLOW.type_tick(ped, dt: number): ()
+	if SLOW.posed then return end
+	SLOW.type_t -= dt
+	local dh = j32(SLOW.POSE)
+	if nat(N.ANIM_DICT_LOADED, dh) == true then
+		SLOW.posed = true
+		nat(N.PLAY_SCRIPTED_ANIM, ped, anim_params(dh, j32("base"), { name = "loop", dur = -1, flags = 1 }))
+	elseif SLOW.type_t <= 0 then
+		log_("typing at the PC: the pose did not load")
+		SLOW.typing = nil
+	end
+end
+function SLOW.type_off(ped): ()
+	if not SLOW.typing then return end
+	if SLOW.posed then nat(N.STOP_ANIM_TASK, ped, j32(SLOW.POSE), j32("base"), ANIM_BLEND) end
+	nat(N.CLEAR_TASKS, ped, false, false)
+	if SLOW.type_gun then nat(N.SET_CURRENT_WEAPON, ped, SLOW.type_gun, true, 0, false, false, 0) end
+	SLOW.typing, SLOW.type_gun, SLOW.posed = nil, nil, false
+end
+
+vise.on_tick(function(dt: number)
+	if not CFG.heist_on or not vise.native.available() or SLOW.paused then return end
+	local ped = player()
+	if not ped then return end
+	local x, y, z = nat(N.GET_ENTITY_COORDS, ped, true)
+	if type(x) ~= "number" then return end
+	local okn, errn = pcall(SLOW.npc_tick, ped, x, y, z, dt or 0)
+	if not okn and SLOW.npc_err ~= tostring(errn) then SLOW.npc_err = tostring(errn) LOGN.n = 0 log_("people: " .. tostring(errn)) end
+end)
 if UI then
 	vise.on_tick(function(dt: number)
-		UI_KEEP = math.max(0, UI_KEEP - (dt or 0))
-		if FAR.on and UI_KEEP <= 0 then return end
+		UI_KEEP.t = math.max(0, UI_KEEP.t - (dt or 0))
+		if FAR.on and UI_KEEP.t <= 0 then return end
 		pcall(UI.tick, dt)
 	end)
 end
 
 local function kit_text_tick(dt: number): ()
 	if not CFG.kit_required then return end
+	if CFG.heist_on then SLOW.breach_wait(dt) end
 	if not KIT.texted and not KIT.drill and (not CFG.kit_after_story or STORY.past(dt)) then
 		KIT_T = KIT_T + dt
 		if KIT_T >= CFG.yasmani_text_after then
 			KIT.texted = true
 			save_kit()
 			if CFG.phone_text then phone_text() end
-			notice("Yasmani", CFG.yasmani_words)
+			SLOW.yas_text(CFG.yasmani_words)
 		end
 	end
 end
@@ -2372,25 +3356,121 @@ function SLOW.load_keys(keys: any): ()
 		end
 	end
 end
+SLOW.DEF_MUSIC = CFG.vault_music
+SLOW.DEF_ALL = { drill_sound_volume = CFG.drill_sound_volume, minigame_alarm = CFG.minigame_alarm, minigame_cctv = CFG.minigame_cctv,
+	jason_can_drill = CFG.jason_can_drill, big_heist = CFG.big_heist, big_bag = CFG.big_bag, vault_music = CFG.vault_music } :: any
+function SLOW.reset_all(): ()
+	for k, v in SLOW.DEF do CFG[k] = v end
+	for k, v in SLOW.DEF_ALL do CFG[k] = v end
+	STORY.done, STORY.t, STORY.clear = false, 10.0, 0
+	SLOW.cap, SLOW.rebind, TR.force = nil, true, nil
+	if not CFG.vault_music then SLOW.song_stop() end
+	SLOW.lang_set()
+	SLOW.save_settings()
+	for id, k in { story_done = "", mg_alarm = "minigame_alarm", mg_cctv = "minigame_cctv", jason = "jason_can_drill", big_heist = "big_heist", big_bag = "big_bag", music = "vault_music" } do
+		SLOW.menu_show(id, k ~= "" and CFG[k] == true)
+	end
+	log_("settings: all back to default")
+	if CFG.big_heist ~= (CFG :: any).heist_on then
+		notice("Bank Heist Mod", CFG.big_heist and "The Sinfrontera heist is on. Restart the game to use it." or "The Sinfrontera heist is off. Restart the game to remove it.")
+	else notice("Bank Heist Mod", "All settings are back to default.") end
+end
 function SLOW.save_settings(): ()
 	local keys = {}
 	for k, def in SLOW.DEF do
 		if CFG[k] ~= def then keys[k] = { v = CFG[k], file = def } end
 	end
-	pcall(vise.storage.set, "settings", { story_done = STORY.done, drill_volume = CFG.drill_sound_volume, keys = keys })
+	pcall(vise.storage.set, "settings", { story_done = STORY.done, drill_volume = CFG.drill_sound_volume, keys = keys,
+		language = TR.force, mg_alarm = CFG.minigame_alarm, mg_cctv = CFG.minigame_cctv, big_bag = CFG.big_bag, jason = CFG.jason_can_drill,
+		big_heist = CFG.big_heist, music = CFG.vault_music ~= SLOW.DEF_MUSIC and { v = CFG.vault_music, file = SLOW.DEF_MUSIC } or nil })
 end
 function SLOW.vol_label(): string
 	local v = CFG.drill_sound_volume
-	return v <= 0 and "Drill sound: off" or string.format("Drill sound: %d%%", math.floor(v * 100 + 0.5))
+	return v <= 0 and TR.t("Drill sound: off") or TR.f("Drill sound: %d%%", math.floor(v * 100 + 0.5))
 end
 function SLOW.key_label(sl: any): string
-	if SLOW.cap and SLOW.cap.slot == sl then return sl.name .. ": hold the new key or button..." end
-	return string.format("%s: %s  /  %s", sl.name, tostring(CFG["key_" .. sl.id]), SLOW.pad_label(tostring(CFG["pad_" .. sl.id])))
+	if SLOW.cap and SLOW.cap.slot == sl then return TR.f("%s: hold the new key or button...", TR.t(sl.name)) end
+	return string.format("%s: %s  /  %s", TR.t(sl.name), tostring(CFG["key_" .. sl.id]), SLOW.pad_label(tostring(CFG["pad_" .. sl.id])))
 end
 function SLOW.relabel(): ()
 	local page = SLOW.page
 	if not page then return end
 	for _, sl in SLOW.SLOTS do page:set_label("key_" .. sl.id, SLOW.key_label(sl)) end
+	page:set_label("drill_volume", SLOW.vol_label())
+	page:set_label("language", SLOW.lang_label())
+	for _, m in { { "story_done", "Skip the mission check (VCIA Takedown done)" }, { "give_kit", "Give me the vault kit now" },
+		{ "mg_alarm", "Minigame: vault alarm" }, { "mg_cctv", "Minigame: camera recordings" }, { "jason", "Jason can drill too" }, { "big_heist", "Sinfrontera bank heist" }, { "big_bag", "Bigger bag at the Sinfrontera bank" }, { "music", "Music in the big vault" }, { "key_reset", "Reset keys and buttons" }, { "reset_all", "Reset all settings" }, { "guide", "How this mod works" } } do
+		page:set_label(m[1], TR.t(m[2]))
+	end
+	for id, d in SLOW.MENU_HELP do
+		local it = page._items_by_id and page._items_by_id[id]
+		if it then it.description = id == "give_kit" and TR.f(d, CFG.kit_gift_charges) or TR.t(d) end
+	end
+end
+SLOW.MENU_HELP = {
+	story_done = "On: Yasmani texts you without waiting for VCIA Takedown. For saves past it, or with the story finished.",
+	give_kit = "Skips Yasmani: the drill and %d charges, right now.",
+	drill_volume = "Select to change: 100, 75, 50, 25, 10 %, off.",
+	mg_alarm = "On: at the security PC you have to find a code. Three failed rounds set off the alarm and lock the PC. Off: the hack runs by itself.",
+	jason = "On: Jason can drill vaults too. The drill animations were made for Lucia, so it can look off. Off: only Lucia drills.",
+	big_heist = "The big heist with keycards, guards and the vault in the basement. Off: none of it, and Yasmani sells no breaching charge. Restart the game after changing it.",
+	music = "On: your own song plays when you walk into the big vault. The installer asks for the music file.",
+	big_bag = "On: a bag holds up to $140,000 of marked bills from this bank's vault. Everywhere else it is as in the game. Needs bhm-heist.asi.",
+	mg_cctv = "On: you wipe the recordings at the server rack with a mirror puzzle, shooting it does nothing. Three failed rounds lock it. Off: shoot the rack.",
+	language = "Automatic follows the game's language. Select to change.",
+	key_reset = "Back to the keys in the settings file.",
+	reset_all = "Everything on this page back to default, keys and language too. Your drill, charges and robbed banks stay.",
+	guide = "Shows the short guide from the first start again.",
+}
+for _, sl in SLOW.SLOTS do SLOW.MENU_HELP["key_" .. sl.id] = "Select, close the menu, then hold the new key or controller button for 1 second (10 s to do it)." end
+function SLOW.lang_label(): string
+	return TR.f("Language: %s", TR.force and TR.names[TR.force] or TR.f("automatic (%s)", TR.names[TR.game]))
+end
+function SLOW.lang_set(): ()
+	TR.lang = TR.force or TR.game
+	SLOW.ptext_n = -999
+	for slot, P in WP do if P.id then wp_drop(slot) end end
+	for _, k in { "take", "buy" } do
+		if YAS[k] then pcall(function() YAS[k]:hide() end) YAS[k] = nil end
+	end
+	if YAS.packs then pcall(yas_shop_close) YAS.packs = nil end
+	SLOW.relabel()
+	SLOW.words_new = true
+end
+function SLOW.lang_tick(dt: number): ()
+	TR.t0 -= dt
+	if TR.t0 > 0 then return end
+	TR.t0 = 5.0
+	local g = TR.read()
+	local okf, font = pcall(function() return UI.draw.font_source() end)
+	local fold = okf and font == "kit"
+	if g == TR.game and fold == TR.fold and TR.known then return end
+	TR.game, TR.fold, TR.known = g, fold, true
+	SLOW.lang_set()
+	log_(string.format("language: the game says %s = %s, showing %s, font %s", tostring(TR.raw), g, TR.lang, okf and tostring(font) or "?"))
+end
+function SLOW.menu_fresh(id: string?): ()
+	local pg = SLOW.page
+	if not pg or type(pg._items) ~= "table" then return end
+	if not SLOW.menu_n then
+		local ok, n = pcall(vise.storage.get, "menu_n")
+		SLOW.menu_n = ok and tonumber(n) or 0
+	end
+	SLOW.menu_n = (SLOW.menu_n + 1) % 100000
+	pcall(vise.storage.set, "menu_n", SLOW.menu_n)
+	for _, it in pg._items do
+		if it.kind == "toggle" then
+			it.base = it.base or it.id
+			if id == nil or it.base == id then
+				it.id = it.base .. "." .. SLOW.menu_n
+				pg._items_by_id[it.id] = it
+				SLOW.bridge._dirty = true
+			end
+		end
+	end
+end
+function SLOW.game_on(what: string): boolean
+	return UI ~= nil and CFG["minigame_" .. what] == true
 end
 do
 	local okd, saved = pcall(vise.storage.get, "settings")
@@ -2398,15 +3478,25 @@ do
 		if saved.story_done == true then STORY.done = true end
 		if type(saved.drill_volume) == "number" then CFG.drill_sound_volume = math.clamp(saved.drill_volume, 0, 1) end
 		if type(saved.keys) == "table" then SLOW.load_keys(saved.keys) end
+		if type(saved.language) == "string" and TR.names[saved.language] then TR.force = saved.language TR.lang = saved.language end
+		if type(saved.mg_alarm) == "boolean" then CFG.minigame_alarm = saved.mg_alarm end
+		if type(saved.jason) == "boolean" then CFG.jason_can_drill = saved.jason end
+		if type(saved.big_bag) == "boolean" then CFG.big_bag = saved.big_bag end
+		if type(saved.big_heist) == "boolean" then CFG.big_heist = saved.big_heist end
+		if type(saved.music) == "table" and saved.music.file == SLOW.DEF_MUSIC and type(saved.music.v) == "boolean" then CFG.vault_music = saved.music.v end
+		if type(saved.mg_cctv) == "boolean" then CFG.minigame_cctv = saved.mg_cctv end
 		SLOW.bind_extra()
 		SLOW.rebind = true
 	end
+	(CFG :: any).heist_on = CFG.big_heist
 	local okm, MB = pcall(require, "menu_bridge")
 	if okm and type(MB) == "table" and type((vise :: any).menu) == "table" then
 		local okb, err = pcall(function()
 			local bridge = MB.new()
 			local page = bridge:add_menu("bank_heist_mod", "Bank Heist Mod", "Bank Heist Mod " .. MOD_VERSION .. " settings")
 			SLOW.bridge, SLOW.page = bridge, page
+			local okl, last = pcall(MB.parse_command, bridge._last_raw or "")
+			if okl and type(last) == "table" then bridge._session, bridge._last_seq = last.session, last.seq end
 			page:add_toggle("story_done", "Skip the mission check (VCIA Takedown done)",
 				"On: Yasmani texts you without waiting for VCIA Takedown. For saves past it, or with the story finished.",
 				STORY.done, function(on: boolean)
@@ -2417,7 +3507,7 @@ do
 			page:add_action("give_kit", "Give me the vault kit now",
 				"Skips Yasmani: the drill and " .. CFG.kit_gift_charges .. " charges, right now.", function()
 					if KIT.drill then
-						notice("Bank Heist Mod", "You already have the vault kit (" .. KIT.charges .. " charges).")
+						notice("Bank Heist Mod", TR.f("You already have the vault kit (%d charges).", KIT.charges))
 						return
 					end
 					YAS.at_counter = false
@@ -2437,13 +3527,52 @@ do
 				page:set_label("drill_volume", SLOW.vol_label())
 				SLOW.save_settings()
 			end)
+			for _, g in { { "mg_alarm", "alarm", "Minigame: vault alarm" }, { "mg_cctv", "cctv", "Minigame: camera recordings" } } do
+				page:add_toggle(g[1], g[3], SLOW.MENU_HELP[g[1]], CFG["minigame_" .. g[2]], function(on: boolean)
+					CFG["minigame_" .. g[2]] = on
+					SLOW.save_settings()
+					log_("settings: minigame " .. g[2] .. " = " .. tostring(on))
+				end)
+			end
+			page:add_toggle("jason", "Jason can drill too", SLOW.MENU_HELP.jason, CFG.jason_can_drill, function(on: boolean)
+				CFG.jason_can_drill = on
+				SLOW.save_settings()
+				log_("settings: Jason can drill = " .. tostring(on))
+			end)
+			page:add_toggle("big_heist", "Sinfrontera bank heist", SLOW.MENU_HELP.big_heist, CFG.big_heist, function(on: boolean)
+				CFG.big_heist = on
+				SLOW.save_settings()
+				log_("settings: Sinfrontera heist = " .. tostring(on))
+				if on ~= (CFG :: any).heist_on then
+					notice("Bank Heist Mod", on and "The Sinfrontera heist is on. Restart the game to use it." or "The Sinfrontera heist is off. Restart the game to remove it.")
+				else notice("Bank Heist Mod", "No restart needed, nothing has changed.") end
+			end)
+			page:add_toggle("big_bag", "Bigger bag at the Sinfrontera bank", SLOW.MENU_HELP.big_bag, CFG.big_bag, function(on: boolean)
+				CFG.big_bag = on
+				SLOW.save_settings()
+				log_("settings: bigger bag = " .. tostring(on))
+			end)
+			page:add_toggle("music", "Music in the big vault", SLOW.MENU_HELP.music, CFG.vault_music, function(on: boolean)
+				CFG.vault_music = on
+				SLOW.save_settings()
+				log_("settings: vault music = " .. tostring(on))
+				if not on then SLOW.song_stop()
+				elseif not SLOW.song_there() then notice("Bank Heist Mod", "There is no song yet. Run Install.bat again and choose your music file.") end
+			end)
+			page:add_action("language", SLOW.lang_label(), SLOW.MENU_HELP.language, function()
+				local n = TR.force and table.find(TR.order, TR.force) or 0
+				TR.force = TR.order[n + 1]
+				SLOW.lang_set()
+				SLOW.save_settings()
+				log_("settings: language = " .. tostring(TR.force or "automatic"))
+			end)
 			for _, sl in SLOW.SLOTS do
 				page:add_action("key_" .. sl.id, SLOW.key_label(sl),
 					"Select, close the menu, then hold the new key or controller button for 1 second (10 s to do it).",
 					function()
 						SLOW.cap = { slot = sl, t = 12.0, hold = 0.0, cand = nil :: string?, pad = false }
 						SLOW.relabel()
-						notice("Bank Heist Mod", "Close the menu, then hold the new key or button for " .. sl.name .. " for 1 second.")
+						notice("Bank Heist Mod", TR.f("Close the menu, then hold the new key or button for %s for 1 second.", TR.t(sl.name)))
 					end)
 			end
 			page:add_action("key_reset", "Reset keys and buttons", "Back to the keys in the settings file.", function()
@@ -2452,6 +3581,13 @@ do
 				SLOW.relabel()
 				SLOW.save_settings()
 			end)
+			page:add_action("reset_all", "Reset all settings", SLOW.MENU_HELP.reset_all, function() SLOW.reset_all() end)
+			page:add_action("guide", "How this mod works", SLOW.MENU_HELP.guide, function()
+				SLOW.GUIDE.want, SLOW.GUIDE.calm = 4.0, 0.0
+				notice("Bank Heist Mod", "Close the menu, the guide opens in a moment.")
+			end)
+			SLOW.relabel()
+			SLOW.menu_fresh(nil)
 			bridge:sync(true)
 		end)
 		if not okb then
@@ -2467,8 +3603,7 @@ function SLOW.capture_tick(dt: number): ()
 	if c.t <= 0 then
 		SLOW.cap = nil
 		SLOW.relabel()
-		notice("Bank Heist Mod", "No new key for " .. c.slot.name .. ": it stays " .. tostring(CFG["key_" .. c.slot.id]) .. " / "
-			.. tostring(CFG["pad_" .. c.slot.id]) .. ".")
+		notice("Bank Heist Mod", TR.f("No new key for %s: it stays %s / %s.", TR.t(c.slot.name), tostring(CFG["key_" .. c.slot.id]), tostring(CFG["pad_" .. c.slot.id])))
 		return
 	end
 	local found, pad = nil :: string?, false
@@ -2497,22 +3632,109 @@ function SLOW.capture_tick(dt: number): ()
 		SLOW.relabel()
 		SLOW.save_settings()
 		log_("settings: " .. c.slot.name .. " = " .. found)
-		notice("Bank Heist Mod", c.slot.name .. " is now " .. found .. ".")
+		notice("Bank Heist Mod", TR.f("%s is now %s.", TR.t(c.slot.name), found))
+	end
+end
+function SLOW.menu_show(id: string, on: boolean): ()
+	local pg = SLOW.page
+	local it = pg and pg._items_by_id[id]
+	if not it or it.value == on then return end
+	pg:set_toggle(id, on)
+	SLOW.menu_fresh(id)
+end
+function SLOW.menu_poll(b: any): ()
+	local ses, seq = b._session, b._last_seq
+	b:poll()
+	if ses ~= nil and b._session == ses and type(seq) == "number" and b._last_seq > seq + 1 then
+		SLOW.menu_fresh(nil)
+		log_("menu: a click got lost, the switches show again what is really on")
 	end
 end
 function SLOW.menu_tick(dt: number): ()
 	local b = SLOW.bridge
 	if not b then return end
+	SLOW.poll_t = (SLOW.poll_t or 0) + dt
+	if SLOW.poll_t >= 0.1 then
+		SLOW.poll_t = 0.0
+		pcall(SLOW.menu_poll, b)
+	end
 	SLOW.capture_tick(dt)
 	SLOW.bind_extra()
 	SLOW.menu_t += dt
 	if SLOW.menu_t < 1.0 then return end
 	SLOW.menu_t = 0.0
 	pcall(function()
-		b:poll()
-		if SLOW.page then SLOW.page:set_toggle("story_done", STORY.done) end
+		SLOW.menu_show("story_done", STORY.done)
+		SLOW.menu_show("mg_alarm", CFG.minigame_alarm)
+		SLOW.menu_show("mg_cctv", CFG.minigame_cctv)
+		SLOW.menu_show("music", CFG.vault_music)
 		b:sync()
 	end)
+end
+SLOW.KEEP_SKIP = { ["0x35B017BFD2270403"] = true }
+function SLOW.heist_doors(px: number, py: number, pz: number): ()
+	SLOW.door_marks_t = (SLOW.door_marks_t or 0) - 1
+	if not SLOW.door_marks or SLOW.door_marks_t <= 0 then
+		local okm, marks = SLOW.heist_data("heist_marks")
+		SLOW.door_marks = {}
+		SLOW.door_marks_t = 5
+		if okm and type(marks) == "table" then
+			for _, m in marks do
+				if type(m) == "table" and m.kind == "door_obj" and type(m.model) == "string" and m.model ~= "nil"
+					and not SLOW.KEEP_SKIP[m.model] and m.action ~= "lock" and not SLOW.CARD_NAME[m.role or ""]
+					and type(m.x) == "number" then
+					table.insert(SLOW.door_marks, m)
+				end
+			end
+		end
+	end
+	SLOW.door_seen = SLOW.door_seen or {}
+	SLOW.door_ids = SLOW.door_ids or {}
+	SLOW.door_reray = (SLOW.door_reray or 0) - 1
+	if SLOW.door_reray <= 0 then
+		SLOW.door_reray = 30
+		SLOW.door_ids = {}
+	end
+	local ped = player()
+	for n, m in SLOW.door_marks do
+		if dist(px, py, pz, m.x, m.y, m.z) < 60 then
+			local id = SLOW.door_ids[n]
+			local state
+			if not id then
+				DOOR_RAY_FLAGS = -1
+				local ent = find_door(ped, { x = m.x, y = m.y, z = m.z, h = type(m.h) == "number" and m.h or 0 })
+				DOOR_RAY_FLAGS = nil
+				if ent then
+					local did = nat(N.DOOR_FROM_ENTITY, ent)
+					if type(did) == "string" and did ~= "0x0000000000000000" then
+						id = did
+						SLOW.door_ids[n] = id
+					else
+						state = "found, but no door id (" .. tostring(did) .. ")"
+					end
+				else
+					state = "NOT FOUND by the ray from the mark"
+				end
+			end
+			local fx, fy = px + 966.0, py + 1242.0
+			local inside = math.abs(fx * 0.940 - fy * 0.342) < 28.0 and math.abs(fx * 0.342 + fy * 0.940) < 30.0
+			if id and SLOW.REST.closed and not inside and m.z > 4.0 and m.z < 8.0 then
+				if nat(N.DOOR_IS_LOCKED, id) ~= true then nat(N.DOOR_SET_RATIO, id, 0.0, false, 2) end
+				nat(N.DOOR_LOCK_STATE, id, 1)
+				nat(N.DOOR_FLAGS, id, true, 1, 1, 0)
+				state = "bank closed, locked: " .. tostring(nat(N.DOOR_IS_LOCKED, id))
+			elseif id then
+				local locked = nat(N.DOOR_IS_LOCKED, id)
+				nat(N.DOOR_LOCK_STATE, id, 0)
+				nat(N.DOOR_FLAGS, id, true, 1, 0, 0)
+				state = string.format("id %s, was locked: %s", id, tostring(locked))
+			end
+			if SLOW.door_seen[n] ~= state then
+				SLOW.door_seen[n] = state
+				log_(string.format("heist doors: mark %d (%.1f, %.1f): %s", n, m.x, m.y, state))
+			end
+		end
+	end
 end
 function SLOW.pad_log(): ()
 	local inp = vise.input :: any
@@ -2528,8 +3750,168 @@ function SLOW.pad_log(): ()
 end
 pcall(SLOW.pad_log)
 
+function SLOW.heist_near(x: number, y: number): boolean
+	return (x + 960) ^ 2 + (y + 1240) ^ 2 < 160000
+end
+SLOW.HEIST = { err = {}, calm = 0.0 } :: any
+function SLOW.heist_try(what: string, f: any, ...): boolean
+	local ok, err = pcall(f, ...)
+	if not ok and SLOW.HEIST.err[what] ~= tostring(err) then
+		SLOW.HEIST.err[what] = tostring(err)
+		LOGN.n = 0
+		log_(what .. ": " .. tostring(err))
+	end
+	return ok
+end
+function SLOW.heist_tick(ped, x: number, y: number, z: number, dt: number): ()
+	local H, go = SLOW.HEIST, SLOW.heist_try
+	pcall(SLOW.mark_tick, dt)
+	go("plugin talk", SLOW.nat_tick, dt, x, y, z)
+	if SLOW.heist_near(x, y) then H.calm = 8.0 else H.calm = math.max(0.0, H.calm - dt) end
+	if H.calm <= 0 then return end
+	go("garage", SLOW.gar_tick, ped, x, y, z)
+	go("cards", SLOW.card_tick, ped, x, y, z)
+	if not go("wire game", SLOW.wire_tick, ped, x, y, z, dt) then SLOW.WIRE.on = false end
+	pcall(SLOW.reader_lights, x, y, z)
+	go("elevator", SLOW.lift_tick, ped, x, y, z)
+	if not go("breach", SLOW.bang_tick, ped, x, y, z, dt) then SLOW.BANG.busy = nil end
+	pcall(SLOW.song_tick, x, y, z)
+	go("eyes", SLOW.eye_tick, ped, x, y, z, dt)
+	pcall(SLOW.closed_tip, x, y)
+	if SLOW.sg and #SLOW.sg > 0 then go("stacks", SLOW.stack_tick) end
+	SLOW.door_t = (SLOW.door_t or 0) + dt
+	if SLOW.door_t >= 2.0 then
+		SLOW.door_t = 0.0
+		go("heist doors", SLOW.heist_doors, x, y, z)
+		go("hide", SLOW.hide_tick, ped, x, y, z)
+		if not SLOW.vm_adj then go("vault money", SLOW.vm_tick, ped, x, y, z) end
+	end
+end
+function SLOW.heist_pack(ped, doors: boolean): ()
+	for n in table.clone(SLOW.NPC.live) do pcall(SLOW.npc_drop, n) end
+	for kind in SLOW.CARD_KIND do pcall(SLOW.card_drop, kind) end
+	pcall(SLOW.bang_remove, ped)
+	pcall(SLOW.song_stop)
+	for _, P in SLOW.cards.pad do
+		pcall(SLOW.keypad_drop, P)
+		pcall(SLOW.keypad_show, ped, P, true)
+	end
+	if SLOW.LIFT.set == false then pcall(SLOW.lift_floors, true) end
+	if not doors then return end
+	for id in SLOW.cards.shut do
+		nat(N.DOOR_LOCK_STATE, id, 0)
+		nat(N.DOOR_FLAGS, id, true, 1, 0, 0)
+	end
+	SLOW.cards.shut = {}
+	for _, s in SLOW.vm_spots() do
+		if SLOW.vm_base[s.id] then
+			pcall(SLOW.vm_wipe, ped, s)
+			if SLOW.vm_done then SLOW.vm_done[s.id] = nil end
+			SLOW.vm_chk[s.id] = nil
+		end
+	end
+	SLOW.stack_save()
+	pcall(SLOW.nat_say, 0, false)
+end
+SLOW.GUIDE = { on = false, page = 1, wait = 0.0, calm = 0.0, stale = 0, chk = 0.0, ok = false } :: any
+do
+	local ok, v = pcall(vise.storage.get, "guide_seen")
+	SLOW.GUIDE.seen = ok and v == 1
+end
+function SLOW.guide_pages(): any
+	local P = {
+		{ "YASMANI'S VAULT KIT", "Finish the story mission VCIA Takedown.", "Yasmani texts you. Pick up the drill at his store.", "No text? Take the kit from VISE's menu (F4)." },
+		{ "THE 8 BANKS", "Cut the alarm at the security PC.", CFG.minigame_cctv and "Wipe the recordings at the server rack." or "Shoot the server rack to wipe the recordings.",
+			"Drill the vault door as Lucia.", "Take the cash and get away." },
+	}
+	if CFG.heist_on then
+		P[3] = { "THE SINFRONTERA BANK", "Get away with a drilled vault first. Yasmani then has a breaching charge for you.", "Find the security card and cut the alarm on the roof.",
+			"Make a server card from the blank card and wipe the recordings.", "Blow open the vault in the basement and get away." }
+	end
+	P[#P + 1] = { "SETTINGS", "VISE's menu (F4) > Extensions & Custom Menus > Bank Heist Mod", "Turn minigames, music and the Sinfrontera heist on or off there.", "You can read this guide again there." }
+	return P
+end
+function SLOW.guide_calm(ped): boolean
+	local function ask(name: string, sig: string, ...): any
+		local ok, v = pcall(vise.native.call, name, sig, ...)
+		return ok and v or ok and false or nil
+	end
+	local st = (vise :: any).story
+	if type(st) == "table" and type(st.is_mission_active) == "function" then
+		local ok, on = pcall(st.is_mission_active)
+		if ok and on == true then return false end
+	end
+	if ask("DLC::GET_IS_LOADING_SCREEN_ACTIVE", "->b") == true or ask("ANIMSCENE::_IS_CUTSCENE_PLAYING", "->b") == true then return false end
+	if ask("CAMERA::IS_SCREEN_FADED_OUT", "->b") == true or ask("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", ped, false) == true then return false end
+	if (tonumber(nat(N.GET_WANTED, ped)) or 0) > 0 or S.mode ~= "idle" or HACK.on or MAP.on or SLOW.cap then return false end
+	return not (SLOW.CODE.on or SLOW.MIR.on or SLOW.WIRE.on or SLOW.BANG.on)
+end
+function SLOW.guide_tick(ped, dt: number): ()
+	local G = SLOW.GUIDE
+	if not UI or (G.seen and not G.on and not G.want) then return end
+	G.stale = 0
+	G.chk -= dt
+	if G.chk <= 0 then G.chk, G.ok = 0.25, SLOW.guide_calm(ped) end
+	if not G.on then
+		G.calm = G.ok and G.calm + dt or 0.0
+		if G.calm < (G.want or 8.0) then return end
+		G.on, G.page, G.wait, G.want, G.pages = true, 1, 0.4, nil, SLOW.guide_pages()
+		log_("guide: shown")
+	end
+	UI_KEEP.t = math.max(UI_KEEP.t, 1.0)
+	if not G.ok then
+		G.on, G.calm = false, 0.0
+		log_("guide: put away, something else is going on")
+		return
+	end
+	for _, c in { "INPUT_PHONE", "INPUT_ATTACK", "INPUT_AIM", "INPUT_JUMP", "INPUT_ENTER", "INPUT_RELOAD", "INPUT_COVER", "INPUT_SELECT_WEAPON" } do
+		SLOW.gar_call("0xF863094301664992", "i32,u32,b->", 0, j32(c), true)
+	end
+	if G.wait > 0 then G.wait -= dt return end
+	local function kp(k: string, b: string): boolean return vise.input.just_pressed(k) == true or pad_just(b) end
+	local quit = kp("X", "B")
+	if not quit and kp("ENTER", "A") then
+		G.page += 1
+		G.wait = 0.15
+	end
+	if quit or G.page > #G.pages then
+		G.on, G.calm, G.seen = false, 0.0, true
+		pcall(vise.storage.set, "guide_seen", 1)
+		log_("guide: closed")
+	end
+end
+function SLOW.guide_draw(Draw: any): ()
+	local G = SLOW.GUIDE
+	if not G.on then return end
+	G.stale += 1
+	if G.stale > 30 then return end
+	local P = G.pages[G.page]
+	if not P then return end
+	local W, H = 860, 560
+	local x0, y0 = Draw.width() / 2 - W / 2, 1080 / 2 - H / 2
+	local INK, DIM, LINE = { 240, 244, 248, 1 }, { 150, 164, 180, 1 }, { 90, 200, 210, 1 }
+	Draw.rect(x0, y0, W, H, { 9, 14, 22, 0.94 })
+	Draw.rect(x0, y0, W, 4, LINE)
+	Draw.text("BANK HEIST MOD", x0 + 44, y0 + 34, { size = 12 / 0.7, face = "condensed", capline = true, color = DIM })
+	Draw.text(TR.t(P[1]), x0 + 44, y0 + 62, { size = 26 / 0.7, face = "heavy", capline = true, color = INK })
+	for i = 1, #G.pages do Draw.rect(x0 + W - 44 - (#G.pages - i + 1) * 40 + 8, y0 + 38, 32, 6, i <= G.page and LINE or { 62, 68, 80, 1 }) end
+	local y = y0 + 128
+	for i = 2, #P do
+		Draw.rect(x0 + 44, y, 46, 46, { 30, 42, 58, 1 })
+		Draw.text(tostring(i - 1), x0 + 67, y + 14, { size = 18 / 0.7, face = "heavy", capline = true, color = LINE, align = "center" })
+		local str = TR.t(P[i])
+		local size = 16 / 0.7
+		local two = Draw.measure ~= nil and (tonumber(Draw.measure(str, size, "condensed")) or 0) > W - 160
+		Draw.text(str, x0 + 112, y + (two and 1 or 15), { size = size, face = "condensed", capline = true, color = INK, wrap = W - 160 })
+		y += 82
+	end
+	local last = G.page == #G.pages
+	local items = { { key = "ENTER", pad = "A", text = last and "DONE" or "NEXT" } }
+	if not last then items[2] = { key = "X", pad = "B", text = "CLOSE" } end
+	SLOW.hints(Draw, x0 + W / 2, y0 + H - 58, items)
+end
 vise.on_tick(function(dt: number)
-	LOGN = 0
+	LOGN.n = 0
 	WP.kit.want, WP.buy.want = false, false
 	if S.toast_t > 0 then S.toast_t = S.toast_t - (dt or 0) end
 	if (S.obj_t or 0) > 0 then S.obj_t -= (dt or 0) end
@@ -2540,6 +3922,7 @@ vise.on_tick(function(dt: number)
 	if not ped then return end
 	local x, y, z = nat(N.GET_ENTITY_COORDS, ped, true)
 	if type(x) ~= "number" then return end
+	pcall(SLOW.lang_tick, dt or 0)
 
 	if not FREED_ON_LOAD then
 		FREED_ON_LOAD = true
@@ -2553,6 +3936,13 @@ vise.on_tick(function(dt: number)
 		end
 	end
 	if not NAMES_RESOLVED then pcall(resolve_names) end
+	local okg, errg = pcall(SLOW.guide_tick, ped, dt or 0)
+	if not okg then
+		SLOW.GUIDE.on, SLOW.GUIDE.seen, SLOW.GUIDE.want = false, true, nil
+		log_("guide: " .. tostring(errg))
+	end
+	if SLOW.mission_pause(dt or 0) then return end
+	if next(SLOW.close) then SLOW.close_tick(dt or 0) end
 	FAR.t = FAR.t + (dt or 0)
 	if FAR.t >= 0.5 then
 		FAR.t = 0.0
@@ -2562,9 +3952,21 @@ vise.on_tick(function(dt: number)
 			for slot, P in WP do if P.id then wp_drop(slot) end end
 			pcall(yas_tick, false, false, false)
 			S.hud_lines, STATUS.lines, STATUS.badges = EMPTY_LINES, EMPTY_LINES, nil
-			UI_KEEP = math.max(UI_KEEP, 1.0)
+			UI_KEEP.t = math.max(UI_KEEP.t, 1.0)
 		end
 	end
+	if SLOW.CODE.on or SLOW.MIR.on or CFG.minigame_alarm or CFG.minigame_cctv or not RELEASE then pcall(SLOW.dev_tick) end
+	local okq, errq = pcall(SLOW.code_tick, ped, x, y, z, dt or 0)
+	if not okq then
+		SLOW.CODE.on = false
+		if SLOW.code_err ~= tostring(errq) then SLOW.code_err = tostring(errq) log_("code game: " .. tostring(errq)) end
+	end
+	local okm, errm = pcall(SLOW.mir_tick, ped, x, y, z, dt or 0)
+	if not okm then
+		SLOW.MIR.on = false
+		if SLOW.mir_err ~= tostring(errm) then SLOW.mir_err = tostring(errm) log_("mirror game: " .. tostring(errm)) end
+	end
+	if CFG.heist_on then SLOW.heist_tick(ped, x, y, z, dt or 0) end
 	if FAR.on then
 		kit_text_tick(dt or 0)
 		if not MAP.on then return end
@@ -2572,13 +3974,18 @@ vise.on_tick(function(dt: number)
 	end
 	MAP.fire = nil
 
+	if SLOW.words_new then SLOW.words_new = nil PHONE_LABEL_DONE = false end
 	phone_relabel()
+	if SLOW.PH.lang ~= TR.lang then SLOW.PH.lang = TR.lang SLOW.phone_words() end
 	if CFG.kit_required then
 		kit_text_tick(dt or 0)
 		local near_shop = SHOP ~= nil and S.mode == "idle"
 			and dist(x, y, z, SHOP.x, SHOP.y, SHOP.z) <= (SHOP.sign and 12.0 or CFG.shop_radius)
 		if UI then
-			local want_drill = KIT.texted and not KIT.drill and PICK_SPOT ~= nil
+			local lies = KIT.texted and not KIT.drill and "drill" or nil
+			if CFG.heist_on and KIT.drill and ((KIT :: any).order or 0) > 0 then lies = "charge" end
+			if lies and not YAS.pick and not HAND.grab then COUNTER.use(lies) end
+			local want_drill = lies ~= nil and PICK_SPOT ~= nil
 				and dist(x, y, z, PICK_SPOT.x, PICK_SPOT.y, PICK_SPOT.z) <= 40.0
 			COUNTER.retry = math.max(0, COUNTER.retry - (dt or 0))
 			if COUNTER.ent and not (vise.native.handle_valid(COUNTER.ent) and nat(N.ENTITY_EXISTS, COUNTER.ent) == true) then
@@ -2590,20 +3997,24 @@ vise.on_tick(function(dt: number)
 				counter_remove()
 			end
 			YAS.at_counter = COUNTER.kit and COUNTER.ent ~= nil
-			if YAS.at_counter and near_shop and KIT.texted and not KIT.drill and not YAS.pick then
-				if world_prompt("kit", 1, PICK_SPOT, COUNTER.fit.fwd, COUNTER.fit.up + 0.15, "TAKE THE VAULT KIT", dt or 0) then
-					yas_give()
+			if YAS.at_counter and near_shop and lies and not YAS.pick then
+				if world_prompt("kit", 1, PICK_SPOT, COUNTER.fit.fwd, COUNTER.fit.up + 0.15, lies == "charge" and "TAKE THE BREACHING CHARGE" or "TAKE THE VAULT KIT", dt or 0) then
+					if lies == "drill" then yas_give() end
+					if lies == "charge" then SLOW.breach_take() end
 				end
 			end
-			if near_shop and KIT.drill and YAS.list == nil and not YAS.pick and ACQ.t <= 0 and PICK_SPOT then
-				if world_prompt("buy", 1, PICK_SPOT, COUNTER.fit.fwd, COUNTER.fit.up + 0.15, "BUY DRILL CHARGES", dt or 0) then
+			if lies == "charge" and near_shop and (COUNTER.fails or 0) >= 30 and YAS.list == nil and not YAS.pick then
+				SLOW.breach_take()
+			end
+			if near_shop and KIT.drill and not lies and YAS.list == nil and not YAS.pick and ACQ.t <= 0 and PICK_SPOT then
+				if world_prompt("buy", 1, PICK_SPOT, COUNTER.fit.fwd, COUNTER.fit.up + 0.15, CFG.heist_on and (KIT :: any).big and "BUY CHARGES" or "BUY DRILL CHARGES", dt or 0) then
 					yas_open_list()
 				end
 			end
 			local placing = want_drill and not YAS.at_counter and (COUNTER.fails or 0) < 30
 			local at_spot = (not YAS.at_counter and not placing)
 				or (YAS.at_counter and not WP.kit.id and dist(x, y, z, PICK_SPOT.x, PICK_SPOT.y, PICK_SPOT.z) <= 1.5)
-			yas_tick(near_shop, at_spot, not WP.buy.id)
+			yas_tick(near_shop, at_spot, not WP.buy.id and not lies)
 			if YAS.pick then
 				YAS.pick = false
 				wp_drop("kit")
@@ -2615,13 +4026,16 @@ vise.on_tick(function(dt: number)
 					pcall(hand_remove)
 					pcall(counter_remove)
 				end
-				yas_say("Drill's yours to keep. The charges run out - you come back to me for more.")
-				ACQ.title, ACQ.sub = "VAULT KIT ACQUIRED", string.format("DRILL + %d CHARGES", CFG.kit_gift_charges)
-				ACQ.t = ACQ.len
+				if HAND.thing then SLOW.breach_taken() end
+				if not HAND.thing then
+					yas_say("Drill's yours to keep. The charges run out - you come back to me for more.")
+					ACQ.title, ACQ.sub = TR.t("VAULT KIT ACQUIRED"), TR.f("DRILL + %d CHARGES", CFG.kit_gift_charges)
+					ACQ.t = ACQ.len
+				end
 			end
 		elseif near_shop then
 				if not KIT.drill then
-					shop_line = "Press " .. btn(CFG.key_interact, CFG.pad_interact) .. ": take Yasmani's vault kit (drill + " .. CFG.kit_gift_charges .. " charges)"
+					shop_line = TR.f("Press %s: take Yasmani's vault kit (drill + %d charges)", btn(CFG.key_interact, CFG.pad_interact), CFG.kit_gift_charges)
 					if (SLOW.key_just(CFG.key_interact) or pad_just(CFG.pad_interact)) then
 						KIT.drill = true
 						KIT.charges = KIT.charges + CFG.kit_gift_charges
@@ -2630,20 +4044,20 @@ vise.on_tick(function(dt: number)
 						notice("Yasmani", "Here. The drill stays yours. Charges run out - come back for more.")
 					end
 				else
-					shop_line = string.format("Press " .. btn(CFG.key_interact, CFG.pad_interact) .. ": buy %d drill charges for $%d  (you have %d)",
+					shop_line = TR.f("Press %s: buy %d drill charges for $%d  (you have %d)", btn(CFG.key_interact, CFG.pad_interact),
 						CFG.charges_per_pack, CFG.charge_price, KIT.charges)
 					if (SLOW.key_just(CFG.key_interact) or pad_just(CFG.pad_interact)) then
 						local bal = nat(N.ADD_CASH, WALLET, 0)
 						if type(bal) ~= "number" or bal < 0 then
 							toast("Could not read your cash.")
 						elseif bal < CFG.charge_price then
-							toast(string.format("Not enough cash: $%d needed.", CFG.charge_price))
+							toast(TR.f("Not enough cash: $%d needed.", CFG.charge_price))
 						else
 							local after = nat(N.ADD_CASH, WALLET, -CFG.charge_price)
 							if type(after) == "number" and after >= 0 then
 								KIT.charges = KIT.charges + CFG.charges_per_pack
 								save_kit()
-								toast(string.format("Bought %d charges. You have %d.", CFG.charges_per_pack, KIT.charges))
+								toast(TR.f("Bought %d charges. You have %d.", CFG.charges_per_pack, KIT.charges))
 							else
 								toast("The purchase did not go through.")
 							end
@@ -2700,36 +4114,83 @@ vise.on_tick(function(dt: number)
 	local lines = SLOW.lines
 	table.clear(lines)
 	STATUS.badges = nil
-	WP.drill.want, WP.pc.want, WP.box.want = false, false, false
+	WP.drill.want, WP.pc.want, WP.box.want, WP.rack.want = false, false, false, false
 	if shop_line then lines[#lines + 1] = shop_line end
 	shop_line = nil
 	local v, vi, vd = nearest_vault(x, y, z, CFG.alarm_link_radius)
 
-	local at_pc = v and v.pc and not S.alarm_off[vi] and S.mode == "idle"
+	local at_pc = v and v.pc and not S.alarm_off[vi] and S.mode == "idle" and not SLOW.CODE.on and not SLOW.MIR.on and not MAP.on
 		and dist(x, y, z, v.pc.x, v.pc.y, v.pc.z) <= (v.pc.r or CFG.pc_radius) + (HACK.on and 0.8 or 0)
+	local at_rack = v and v.server and SLOW.game_on("cctv") and not S.footage_off[vi] and S.mode == "idle" and not HACK.on
+		and not SLOW.CODE.on and not SLOW.MIR.on and not MAP.on and math.abs(z - v.server.z) < 1.5
+		and dist(x, y, z, v.server.x, v.server.y, v.server.z) <= 1.4
+	if at_rack and at_pc and dist(x, y, z, v.pc.x, v.pc.y, v.pc.z) <= dist(x, y, z, v.server.x, v.server.y, v.server.z) + 0.3 then at_rack = false end
+	if at_rack then
+		at_pc = false
+		if world_prompt("rack", vi, v.server, v.server.auto and 0 or 0.6, 0.3, SLOW.try_locked("cctv" .. vi) and "SYSTEM LOCKED" or "WIPE THE RECORDINGS", dt or 0) and not SLOW.try_locked("cctv" .. vi) then
+			wp_drop("rack")
+			local r = v.server
+			if not r.auto then
+				nat(N.SET_COORDS, ped, r.x, r.y, r.z, false, false, false, 0.0)
+				nat(N.SET_ENTITY_HEADING, ped, r.h or 0.0)
+			end
+			SLOW.mir_start(ped, { x = r.x, y = r.y, z = r.z, key = "cctv" .. vi }, function()
+				S.footage_off[vi] = true
+				save_state()
+				ACQ.tell("Recordings destroyed", "Cloud CCTV wiped", false, "Recordings destroyed.")
+				log_("recordings: wiped with the mirror game, vault " .. vi)
+			end)
+		end
+	end
 	if at_pc and HACK.on then
 		HACK.t = HACK.t + (dt or 0) / CFG.pc_seconds
 		if HACK.t >= 1 then
 			HACK.on, HACK.t, HACK.done = false, 0.0, 1.6
+			SLOW.type_off(ped)
 			S.alarm_off[vi] = true
 			save_state()
 			log_("alarm disabled at the security PC, vault " .. vi)
 		end
 	elseif at_pc then
-		local pressed = world_prompt("pc", vi, v.pc, v.pc.auto and 0 or 0.5, v.pc.auto and 1.0 or 0.3, "DISABLE THE VAULT ALARM", dt or 0)
-		if pressed then
+		local locked = SLOW.game_on("alarm") and SLOW.try_locked("alarm" .. vi)
+		local pressed = world_prompt("pc", vi, v.pc, v.pc.auto and 0 or 0.5, v.pc.auto and 1.0 or 0.3, locked and "SYSTEM LOCKED" or "DISABLE THE VAULT ALARM", dt or 0)
+		if SLOW.game_on("alarm") then
+			if not locked and (pressed or (not WP.pc.id and (SLOW.key_just(CFG.key_interact) or pad_just(CFG.pad_interact)))) then
+				wp_drop("pc")
+				local d = v.pc
+				if not d.auto and type(d.h) == "number" then
+					nat(N.SET_COORDS, ped, d.x, d.y, d.z, false, false, false, 0.0)
+					nat(N.SET_ENTITY_HEADING, ped, d.h)
+				end
+				SLOW.code_start(ped, { x = d.x, y = d.y, z = d.z, key = "alarm" .. vi }, function()
+					S.alarm_off[vi] = true
+					save_state()
+					HACK.done = 1.6
+					log_("alarm disabled with the code game, vault " .. vi)
+				end, function()
+					nat(N.SET_WANTED, ped, CFG.wanted_on_alarm)
+					ACQ.say("Alarm", "Too many failed tries", true)
+					log_("code game: three rounds lost, the alarm went off, vault " .. vi)
+				end)
+			end
+		elseif pressed then
 			HACK.on, HACK.t, HACK.done = true, 0.0, 0.0
+			SLOW.type_on(ped, v.pc)
 		elseif not WP.pc.id then
 			if (key_name(CFG.key_interact) or pad_down(CFG.pad_interact)) then
 				HACK.on, HACK.t, HACK.done = true, 0.0, 0.0
+				SLOW.type_on(ped, v.pc)
 			else
-				lines[#lines + 1] = "Hold " .. btn(CFG.key_interact, CFG.pad_interact) .. ": cut the alarm"
+				lines[#lines + 1] = TR.f("Hold %s: cut the alarm", btn(CFG.key_interact, CFG.pad_interact))
 			end
 		end
 	elseif HACK.on then
 		HACK.on, HACK.t = false, 0.0
+		SLOW.type_off(ped)
 		ACQ.tell("Hack interrupted", "Stay at the desk", true, "Alarm hack interrupted.")
 	end
+
+	if SLOW.typing then SLOW.type_tick(ped, dt or 0) end
 
 	if S.mode == "idle" then
 		if v and vd <= (v.auto_door and 2.2 or CFG.door_radius) then
@@ -2747,14 +4208,13 @@ vise.on_tick(function(dt: number)
 				local pn = CFG.kit_required and KIT.charges or -1
 				if pn ~= SLOW.ptext_n then
 					SLOW.ptext_n = pn
-					SLOW.ptext = "DRILL THE VAULT" .. (CFG.kit_required
-						and string.format(" (%d CHARGE%s)", KIT.charges, KIT.charges == 1 and "" or "S") or "")
+					SLOW.ptext = CFG.kit_required and TR.n("DRILL THE VAULT (1 CHARGE)", "DRILL THE VAULT (%d CHARGES)", KIT.charges) or TR.t("DRILL THE VAULT")
 				end
 				local ptext = SLOW.ptext
 				local ppressed = drill_prompt(vi, v.door, ptext, dt or 0)
 				if not DRILL_P.id then
-					lines[#lines + 1] = ("Press " .. btn(CFG.key_drill, CFG.pad_drill)) .. ": drill the vault"
-						.. (CFG.kit_required and string.format("  [%d charge%s]", KIT.charges, KIT.charges == 1 and "" or "s") or "")
+					lines[#lines + 1] = TR.f("Press %s: drill the vault", btn(CFG.key_drill, CFG.pad_drill))
+						.. (CFG.kit_required and "  [" .. KIT.charges .. "]" or "")
 				end
 				if (ppressed or key_name(CFG.key_drill) or SLOW.pad_val(CFG.pad_drill) > 0.5) then
 					if v.auto_door then
@@ -2896,7 +4356,7 @@ vise.on_tick(function(dt: number)
 		end
 	end
 	if bv and bd <= CFG.bank_radius then
-		if bv.server and not S.footage_off[bvi] and SCAN_ACC + (dt or 0) >= 0.5 then
+		if bv.server and not S.footage_off[bvi] and not SLOW.game_on("cctv") and SCAN_ACC + (dt or 0) >= 0.5 then
 			local ent = S.server_ent[bvi]
 			if not bv.server.auto and not S.server_looked[bvi] and not (ent and vise.native.handle_valid(ent)) then
 				S.server_looked[bvi] = true
@@ -2910,7 +4370,7 @@ vise.on_tick(function(dt: number)
 				log_("recordings: server entity damaged")
 			end
 		end
-		if not S.footage_off[bvi] and nat(N.SHOOTING, ped) == true then
+		if not S.footage_off[bvi] and not SLOW.game_on("cctv") and nat(N.SHOOTING, ped) == true then
 			local m, hp = aim_ray(ped)
 			local ms = type(m) == "string" and ("0x" .. string.upper(string.sub(m, 3))) or nil
 			local is_rack = false
@@ -2931,6 +4391,15 @@ vise.on_tick(function(dt: number)
 			end
 		end
 		S.shot_log_t = (S.shot_log_t or 0) - (dt or 0)
+		if S.robbed[bvi] and CFG.locker_fill > 0 then
+			SLOW.fill_shot_t = (SLOW.fill_shot_t or 0) - (dt or 0)
+			if SLOW.fill_shot_t <= 0 and nat(N.SHOOTING, ped) == true then
+				SLOW.fill_shot_t = 0.1
+				local m, hp = aim_ray(ped)
+				if hp and type(m) == "string" and "0x" .. string.upper(string.sub(m, 3)) == SLOW.FILL.wall then SLOW.fill_shot(hp) end
+			end
+			SLOW.fill_tick(ped, x, y, z, dt or 0)
+		end
 		local w = nat(N.GET_WANTED, ped)
 		local wit = nat(N.WITNESSES, ped) == true
 		if type(w) == "number" and (w ~= S.last_wanted or wit ~= S.last_wit) then
@@ -2977,7 +4446,12 @@ vise.on_tick(function(dt: number)
 	end
 	SLOW.t += (dt or 0)
 	local slow = SLOW.t >= 0.25
-	if slow then SLOW.t = 0.0 end
+	if slow then
+		SLOW.t = 0.0
+		if #OPENED > 0 then SLOW.shut_far(x, y, z) end
+		if next(SLOW.TRY) then SLOW.try_far(x, y, z) end
+		if vi and SLOW.shut[vi] and vd < 40 then SLOW.shut_near(vi, vd) end
+	end
 	for pass = 1, slow and 2 or 0 do
 		local tbl = pass == 1 and S.alarm_off or S.footage_off
 		for i, on in pairs(tbl) do
@@ -2992,8 +4466,11 @@ vise.on_tick(function(dt: number)
 		local rv = VAULTS[i]
 		if done and rv and dist(x, y, z, rv.door.x, rv.door.y, rv.door.z) > CFG.leave_radius then
 			S.robbed[i] = nil
+			if CFG.heist_on then SLOW.breach_soon() end
+			SLOW.fill_clear()
 			if S.footage_off[i] then
 				SLOW.absolve_wait = true
+				SLOW.close_bank(i)
 				ACQ.tell("Clean getaway", "The cameras have nothing on you", false, "Clean getaway - the cameras have nothing on you.")
 			else
 				ACQ.tell("Getaway", "But the cameras recorded you", true, "Getaway - but the cameras recorded you.")
@@ -3018,12 +4495,15 @@ vise.on_tick(function(dt: number)
 		nat(N.SET_MAX_WANTED, GUARD.max)
 		log_(string.format("bank: wanted cap back to %d", GUARD.max))
 	end
+	if CFG.heist_on and SLOW.heist_near(x, y) then pcall(SLOW.big_badges, x, y, z) end
 	S.hud_lines = lines
 	STATUS.lines = lines
 	for slot, P in WP do
 		if not P.want and P.id then wp_drop(slot) end
 	end
 end)
+
+if UI then pcall(function() UI.hud(function(_dt: number) SLOW.guide_draw(UI.draw) SLOW.code_draw(UI.draw) SLOW.mir_draw(UI.draw) if CFG.heist_on then SLOW.wire_draw(UI.draw) SLOW.bang_draw(UI.draw) end end) end) end
 
 load_vaults()
 load_state()
@@ -3042,6 +4522,12 @@ vise.on_unload(function(reason)
 				pcall(vise.native.call, N.SET_VISIBLE[1], N.SET_VISIBLE[2], r.ent, true)
 			end
 		end
+	end
+	if CFG.heist_on and vise.native.available() then
+		pcall(SLOW.mark_drop)
+		pcall(SLOW.nat_say, 0, false)
+		local lucia = player()
+		if lucia then pcall(SLOW.heist_pack, lucia, false) end
 	end
 	if PROP.ent and vise.native.available() then
 		pcall(vise.native.call, N.DELETE_OBJECT[1], N.DELETE_OBJECT[2], buffer.fromstring(PROP.ent))

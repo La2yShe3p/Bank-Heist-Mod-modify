@@ -8,6 +8,8 @@ $ErrorActionPreference = 'Stop'
 
 $Files = @(
     'scripts\bhm.luau',
+    'scripts\lib\bhm_words.luau',
+    'scripts\lib\bhm_heist.luau',
     'scripts\bhm_sounds\drill_run.wav',
     'scripts\bhm_sounds\drill_strain.wav',
     'scripts\bhm_sounds\drill_jam.wav',
@@ -17,6 +19,11 @@ $Files = @(
     'scripts\bhm_images\drill.png',
     'scripts\bhm_images\badges.png',
     'plugins\bhm-alarm-guard.asi',
+    'plugins\bhm-heist.asi',
+    'scripts\bhm_sounds\vault_song.wav', 'scripts\bhm_sounds\vault_song.opus',   # the installer's copy of your music; your own file stays
+    'mods\stream\addon\bhm_card_security.zdr', 'mods\stream\addon\bhm_card_security.ztyp',
+    'mods\stream\addon\bhm_card_blank.zdr', 'mods\stream\addon\bhm_card_blank.ztyp',
+    'mods\stream\addon\bhm_card_server.zdr', 'mods\stream\addon\bhm_card_server.ztyp',
     'bhm-install.txt'
 )
 
@@ -122,7 +129,7 @@ function Test-InUse([string]$p) {
     if (-not (Test-Path -LiteralPath $p)) { return $false }
     try { $fs = [IO.File]::Open($p, 'Open', 'ReadWrite', 'None'); $fs.Close(); return $false } catch { return $true }
 }
-if ((Test-InUse (Join-Path $Bin 'vise_core.dll')) -or (Test-InUse (Join-Path $Bin 'plugins\bhm-alarm-guard.asi'))) {
+if ((Test-InUse (Join-Path $Bin 'vise_core.dll')) -or (Test-InUse (Join-Path $Bin 'plugins\bhm-alarm-guard.asi')) -or (Test-InUse (Join-Path $Bin 'plugins\bhm-heist.asi'))) {
     Fail "the game is running (its files are in use). Close it first."
 }
 
