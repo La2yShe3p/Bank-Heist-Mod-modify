@@ -56,34 +56,60 @@ local FALLBACK_MODELS: { ModelEntry } = {
 	{ hash = "0x2BD6BCF9752BDF92", label = "vanilla_bank_card" },
 }
 
-local N: { [string]: { string } } = {
-	PLAYER_PED_ID = { "PLAYER::PLAYER_PED_ID", "->h" },
-	GET_ENTITY_COORDS = { "ENTITY::GET_ENTITY_COORDS", "h,b->v3" },
-	ENTITY_EXISTS = { "ENTITY::DOES_ENTITY_EXIST", "h->b" },
-	CLOSEST_OBJ = { "0xB6C9BC961EBC05DD", "v3,f32,u64,u64,b->h" },
-	IS_SPECIAL_ABILITY_ACTIVE = { "0x82569A0F4E9DDC34", "h,i32->b" },
-	ADD_ENTITY_MASK = { "0xEACAFCDC3907E032", "h,i32->" },
-	REMOVE_ENTITY_MASK = { "0x800ACB87A9587917", "h->" },
+type NativeDef = {
+	h: string,
+	sig: string,
+	names: { string },
+	fallback: string?,
 }
+
+local N: { [string]: NativeDef } = {
+	PLAYER_PED_ID = { h = "", sig = "->h", names = { "PLAYER::PLAYER_PED_ID" } },
+	GET_ENTITY_COORDS = { h = "", sig = "h,b->v3", names = { "ENTITY::GET_ENTITY_COORDS" } },
+	ENTITY_EXISTS = { h = "", sig = "h->b", names = { "ENTITY::DOES_ENTITY_EXIST" } },
+	CLOSEST_OBJ = { h = "", sig = "v3,f32,u64,u64,b->h", names = { "OBJECT::GET_CLOSEST_OBJECT_OF_TYPE" }, fallback = "0xB6C9BC961EBC05DD" },
+	IS_SPECIAL_ABILITY_ACTIVE = { h = "", sig = "h,i32->b", names = { "PLAYER::IS_SPECIAL_ABILITY_ACTIVE" }, fallback = "0x82569A0F4E9DDC34" },
+	ADD_ENTITY_MASK = { h = "", sig = "h,i32->", names = { "GRAPHICS::_ADD_ENTITY_TO_ENTITY_MASK", "GRAPHICS::ADD_ENTITY_TO_ENTITY_MASK" }, fallback = "0xEACAFCDC3907E032" },
+	REMOVE_ENTITY_MASK = { h = "", sig = "h->", names = { "GRAPHICS::_REMOVE_ENTITY_FROM_ENTITY_MASK", "GRAPHICS::REMOVE_ENTITY_FROM_ENTITY_MASK" }, fallback = "0x800ACB87A9587917" },
+}
+
+local function log_(msg: string): ()
+	vise.log(PREFIX .. msg)
+end
 
 local names_resolved = false
 local function resolve_names(): ()
 	if names_resolved then return end
-	names_resolved = true
+	-- Pass 1: resolve all entries via official native names first (handles hash rotation across game updates)
 	for _, entry in pairs(N) do
-		if string.find(entry[1], "::", 1, true) then
-			local ok, h = pcall(vise.native.resolve, entry[1])
-			if ok and type(h) == "string" and #h > 2 then
-				entry[1] = h
-			else
-				names_resolved = false
+		if #entry.h <= 2 and #entry.names > 0 then
+			for _, name in ipairs(entry.names) do
+				local ok, h = pcall(vise.native.resolve, name)
+				if ok and type(h) == "string" and #h > 2 then
+					entry.h = h
+					break
+				end
 			end
 		end
 	end
-end
-
-local function log_(msg: string): ()
-	vise.log(PREFIX .. msg)
+	-- Wait until VISE's native table is ready before falling back to 1.0.2.1 hashes
+	if #N.PLAYER_PED_ID.h <= 2 then
+		return
+	end
+	local all_ok = true
+	for key, entry in pairs(N) do
+		if #entry.h <= 2 then
+			if entry.fallback and #entry.fallback > 2 then
+				entry.h = entry.fallback
+				if #entry.names > 0 then
+					log_(string.format("native %s name lookup missed, using 1.0.2.1 fallback %s", key, entry.fallback))
+				end
+			else
+				all_ok = false
+			end
+		end
+	end
+	names_resolved = all_ok
 end
 
 local err_once: { [string]: boolean } = {}
@@ -93,17 +119,19 @@ local function log_err_once(tag: string, msg: string): ()
 	log_("ERR [" .. tag .. "] " .. msg)
 end
 
-local function nat(entry: { string }, ...): any
-	local ok, a, b, c = pcall(vise.native.call, entry[1], entry[2], ...)
+local function nat(entry: NativeDef, ...): any
+	if #entry.h <= 2 then return nil end
+	local ok, a, b, c = pcall(vise.native.call, entry.h, entry.sig, ...)
 	if not ok then
-		log_err_once(entry[1], tostring(a))
+		log_err_once(entry.h, tostring(a))
 		return nil
 	end
 	return a, b, c
 end
 
-local function nat_raw(entry: { string }, ...): (boolean, any)
-	local ok, a = pcall(vise.native.call, entry[1], entry[2], ...)
+local function nat_raw(entry: NativeDef, ...): (boolean, any)
+	if #entry.h <= 2 then return false, "native unresolved" end
+	local ok, a = pcall(vise.native.call, entry.h, entry.sig, ...)
 	return ok, a
 end
 
