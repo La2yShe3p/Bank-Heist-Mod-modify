@@ -1,12 +1,15 @@
-![Bank Heist Mod - rob 8 banks and the big Sinfrontera vault](images/banner.png)
+![Bank Heist Mod - rob 8 banks, 9 new ones and the big Sinfrontera vault](images/banner.png)
 
-# Bank Heist Mod 1.1.0
+# Bank Heist Mod 1.1.5
 
-Rob the 8 bank vaults of Leonida yourself, as Lucia. Get a vault kit from Yasmani, cut the bank's alarm,
+Rob the 8 bank vaults of Leonida yourself, plus 9 new ones. Get a vault kit from Yasmani, cut the bank's alarm,
 wipe the cloud CCTV, drill the vault door in a minigame modelled on the story's heist drill, take the cash
 and get away clean.
 
-**New in 1.1.0: the Sinfrontera National Bank.** The city's main bank is a heist of its own: key cards, guards, an alarm
+**New in 1.1.5: nine more banks.** Fleeca, Lombank, ShoreFront, Gibson Brothers and Druthers, each with money of its own in
+the vault, and an important crash fix.
+
+**The Sinfrontera National Bank.** The city's main bank is a heist of its own: key cards, guards, an alarm
 on the roof, a server room and a vault in the basement full of marked bills. See
 [The Sinfrontera heist](#the-sinfrontera-heist).
 
@@ -14,12 +17,12 @@ on the roof, a server room and a vault in the basement full of marked bills. See
 
 ### [Download the mod (Releases)](https://github.com/SIEMIPIER/Bank-Heist-Mod/releases)
 
-> **Requires VISE 0.9 or newer.** Works on any runner that VISE runs on;
+> **Requires VISE 0.9 or newer, 1.2.2 recommended.** Works on any runner that VISE runs on;
 > the installer finds the usual setups, including VODKA, by itself.
 > This mod does nothing without VISE: install it first and check that its own scripts run.
 >
-> **Lucia only (for now).** Only Lucia can drill a vault. As Jason you can still cut the alarm and wipe the
-> CCTV, but the drill won't start (an untested setting lets him try, see Settings).
+> **Lucia drills, Jason can too.** By default only Lucia can drill a vault. Turn on **Jason can drill too** in VISE's menu
+> and he can as well; one can even finish what the other one started.
 
 Offline single player only. A VISE Luau script plus two small VISE plugins. Contains **no game files**.
 All banks and Yasmani's store are built in: there is nothing to set up or map.
@@ -29,10 +32,11 @@ All banks and Yasmani's store are built in: there is nothing to set up or map.
 - GTA VI **1.0.2.1**.
 - **VISE 0.9 or newer**, installed and working (VISE's own example scripts run). The installer checks for it
   and stops on older versions (the mod draws everything with VISE 0.9's UI kit and prompts).
+  **1.2.2 or newer is recommended:** with 0.9.10 the game crashed when a save was loaded near the Sinfrontera bank.
   On VODKA: install VISE in VODKA's **Mods -> VISE** tab (the **Native mods** switch is a different loader and
   does not run VISE scripts).
 - Windows 10/11.
-- Play as **Lucia** for the vault drill.
+- Play as **Lucia** for the vault drill, or turn on **Jason can drill too**.
 
 ## Install
 
@@ -49,7 +53,7 @@ All banks and Yasmani's store are built in: there is nothing to set up or map.
      .m4a, .flac or .wma), or say no and there is no music. The mod brings none. To add, change or remove the song
      later, run Install.bat again.
 5. Start the game as usual. `vise.log` next to the runner (usually `bin\vise.log`) should show
-   `Bank Heist Mod v1.1.0 loaded` and `bhm-alarm-guard: vault alarm hook active`.
+   `Bank Heist Mod v1.1.5 loaded` and `bhm-alarm-guard: vault alarm hook active`.
 
 Manual install: copy the CONTENTS of the zip's `bin` folder into the folder where VISE sits (usually the game's
 `bin` folder; VODKA: the folder with `vodka.exe`). It only adds `scripts\bhm.luau`, two files `scripts\lib\bhm_*.luau`, `scripts\bhm_sounds\`,
@@ -78,12 +82,12 @@ How this mod works**.
 3. **Cut the alarm.** At the bank's security PC press the game's prompt **Disable the vault alarm** and stay at
    the desk while the hack runs. With the alarm cut, nobody in the bank can raise it, and the vault stays
    silent. The bell goes away.
-4. **Wipe the cloud CCTV.** Shoot the server rack (one bank has no rack: shoot its security PC). The camera
+4. **Wipe the cloud CCTV.** Shoot the server rack (two banks have no rack: shoot the security PC or right next to it). The camera
    badge goes away.
 
 ![Cutting the alarm at the security PC, then shooting the server rack](images/alarm_cctv.gif)
 
-5. **Drill the vault (Lucia only - Jason can't drill yet).** At the vault door use the game's prompt
+5. **Drill the vault** (Lucia, or Jason with the setting). At the vault door use the game's prompt
    **Drill the vault** (or press **F**, controller **Y**). Lucia puts her gun away and starts drilling. Keep both
    rings' fill in their pink zones: **Q** and **E** (or your own keys, see Settings), or **LT** and **RT**. Outside the zones the drill between
    the rings heats up (white, orange, glowing red) and jams. **X** / **B** stops. When the door swings, step back.
@@ -91,9 +95,15 @@ How this mod works**.
 6. **Take the cash** with the game's own prompt and leave. With the CCTV wiped it is a clean getaway;
    with the alarm still armed you get 3 stars when the vault opens.
 
+**The nine new banks** have no vault money in the game itself, so the mod puts it there ($100,000 to $225,000) once the vault
+is open. After a robbery it is back after 3 game days. On the map their cards show the vault, a check mark while it is
+empty, and the money in the take value.
+
 ## The Sinfrontera heist
 
-The Sinfrontera National Bank is marked on the map. You can look around by day, but the staff send you out of the rooms
+The heist opens once you have finished the story mission **VCIA Takedown** (the mod finds that out by itself, it can take two
+minutes the first time). Before that the bank can be wrecked and dark, and the game can crash there; **Skip the mission check** opens the heist all
+the same, after a warning. The Sinfrontera National Bank is marked on the map. You can look around by day, but the staff send you out of the rooms
 behind the counter, and guards who see a gun or a body call it in. Someone who calls needs a few seconds: stop them in
 time and nothing happens. A silencer or a stun gun is only heard close by.
 
@@ -116,10 +126,13 @@ for 3 game days (a clock on the map shows it), then the money is back.
 
 **In game:** VISE's menu, **Extensions & Custom Menus > Bank Heist Mod**:
 
-- **Skip the mission check (VCIA Takedown done):** Yasmani texts you without waiting for VCIA Takedown. For
+- **Skip the mission check (VCIA Takedown done):** Yasmani texts you without waiting for VCIA Takedown, and the Sinfrontera
+  heist is open too. The mod is made for the time after that mission, a screen warns you when you turn it on. For
   saves past it or with the story finished; the mod also finds this by itself after about 30 seconds of free roam.
 - **Give me the vault kit now:** skips Yasmani; you get the drill and 2 charges at once.
-- **Drill sound:** select it to step through 100, 75, 50, 25, 10 % and off (default 50 %).
+- **Drill sound:** select it to step through 100, 75, 50, 35, 25, 10 % and off (default 50 %).
+- **Easier vault drilling** (off by default): faster drilling, wider target zones, slower drift, less heat, shorter jams.
+- **Realistic drill sounds** (off by default): recorded drill sounds instead of the ones made for this mod.
 - **Minigame: vault alarm** (off by default): at the security PC you find a four-part code instead of waiting for the
   hack. Three lost rounds set off the alarm and lock the PC until you have left the bank.
 - **Minigame: camera recordings** (off by default): you wipe the recordings at the server rack with a mirror puzzle.
@@ -127,10 +140,10 @@ for 3 game days (a clock on the map shows it), then the money is back.
 - **Sinfrontera bank heist** (on by default): off removes the whole big heist, the breaching charge at Yasmani's too.
   Restart the game after changing it.
 - **Bigger bag at the Sinfrontera bank** (on by default): a bag holds up to $140,000 of marked bills from that vault.
-- **Music in the big vault:** plays your own song when you walk into the vault. On when you gave the installer a song,
+- **Music in the big vault:** plays your own song when you walk into the vault. The game's robbery music rests meanwhile. On when you gave the installer a song,
   otherwise off.
-- **Jason can drill too** (off by default): the animations were made for Lucia, so it can look off.
-- **Language:** automatic follows the game (English, German, French, Spanish; anything else shows English). Select it to
+- **Jason can drill too** (off by default): Jason drills as well, and either of them can go on where the other one stopped.
+- **Language:** automatic follows the game (English, German, French, Spanish, Simplified Chinese; anything else shows English). Select it to
   set one yourself.
 - **Start drilling / Left ring / Right ring / Stop drilling / Interact:** your keyboard key and controller button
   for each. Interact is Yasmani's counter, cutting the alarm and holding the drill when the minigame is off.
@@ -161,8 +174,8 @@ with `vodka.exe`); the settings are in the `CFG = {` block at the top
 - `kit_after_story = false`: Yasmani gets in touch about 20 seconds after you load in, without waiting for
   VCIA Takedown.
 - `kit_required = false`: no Yasmani at all; you can drill from the start, with unlimited uses.
-- `jason_can_drill = true` lets Jason drill the vault too. **Untested**: the drill animations were made for
-  Lucia, so it may look wrong or not work at all.
+- `jason_can_drill = true` lets Jason drill the vault too.
+- `vault_closed_days = 3`: game days until a new bank has money in its vault again.
 - **Lockers:** `locker_fill = 0.5` (chance of loot in an empty small locker you shoot open after the vault,
   0 = never), `locker_max = 10`, `locker_gems = 0.8` (share of gems, the rest marked bills).
 - `close_robbed_bank = false`: the game does not count the bank as robbed after a clean getaway.
@@ -183,13 +196,16 @@ Double-click **Uninstall.bat**. It removes the mod's files (key cards and the co
 
 - The badges sit under the game's weapon display; when the game shows other icons there, move them with
   `badge_dx` / `badge_dy` (see Settings).
+- **Cut the alarm before you shoot.** A siren that is already running keeps going after the cut.
 - Inside a bank whose alarm you cut, the game's wanted level is held at 0 unless a witness calls the police
-  (setting `hold_wanted`). If you ever see the vault alarm sound in a cut bank, please open an issue with
+  (setting `hold_wanted`). If the alarm goes off **after** you cut it, please open an issue with
   `bin\bhm_alarm_guard.log`.
+- **Bags at the Sinfrontera bank:** now and then a bag is full after 2 stacks, or only single pieces of a stack go in. Restarting
+  the game can help. If it happens to you, please send your `vise.log` from that session.
 - Some card readers in the Sinfrontera bank do not sit flush on the wall yet. They work.
 - **IncreasedStashBagSize** changes the same part of the game as our bigger bag. Use only one of the two: turn off
   **Bigger bag at the Sinfrontera bank**, or take the other plugin out.
-- Made and tested on GTA VI 1.0.2.1 with VISE 0.9. The two plugins hook game functions by address
+- Made and tested on GTA VI 1.0.2.1 with VISE 0.9.10, 1.1.0 and 1.2.2. The two plugins hook game functions by address
   and switch themselves off if VISE cannot hook them (see `bin\bhm_alarm_guard.log` and the `bhm-heist:` lines in `vise.log`).
 
 ## License
@@ -200,3 +216,5 @@ it before they download. A credit only inside the download (a README or a licens
 that file, like GitHub does. The full text is in LICENSE.txt. It counts from version 1.1.0 on; 1.0.6 and older stay MIT.
 
 Third-party notes: THIRD-PARTY-NOTICES.md. Some features are adapted from Perfect Heist by Raptor Legend (MIT), thank you.
+Thanks to felipecipher (easier drilling, recorded drill sounds) and weihu2 (Simplified Chinese), and to sawcko, La2yShe3p,
+jakekingsly and everybody else who reported bugs.

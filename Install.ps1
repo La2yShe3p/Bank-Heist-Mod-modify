@@ -1,8 +1,8 @@
-# Install.ps1 - installs Bank Heist Mod 1.1.0 into a VISE game folder (VODKA and other runners).
+# Install.ps1 - installs Bank Heist Mod 1.1.5 into a VISE game folder (VODKA and other runners).
 # Double-click Install.bat, or:  powershell -ExecutionPolicy Bypass -File Install.ps1 -GameDir "<your game folder>"
 # Without -GameDir it looks for VODKA's / AmericasLauncher's runner first, then asks.
 #
-# It copies 13 files (listed in bhm-install.txt afterwards). It never touches the game's own files,
+# It copies 17 files (listed in bhm-install.txt afterwards). It never touches the game's own files,
 # VISE's files, other mods, or your progress (bin\scripts\.data\bhm.json). Old Bank Heist Mod files
 # are backed up to bin\bhm-backup-<date>\ first.
 #
@@ -17,7 +17,7 @@
 param([string]$GameDir, [string]$GameFiles, [switch]$CardsOnly, [string]$Music, [switch]$NoMusic)
 $ErrorActionPreference = 'Stop'
 
-$Version = '1.1.0'
+$Version = '1.1.5'
 $Here = $PSScriptRoot
 $Files = @(
     'scripts\bhm.luau',
@@ -27,6 +27,10 @@ $Files = @(
     'scripts\bhm_sounds\drill_strain.wav',
     'scripts\bhm_sounds\drill_jam.wav',
     'scripts\bhm_sounds\drill_start.wav',
+    'scripts\bhm_sounds\real_drill_run.wav',
+    'scripts\bhm_sounds\real_drill_strain.wav',
+    'scripts\bhm_sounds\real_drill_jam.wav',
+    'scripts\bhm_sounds\real_drill_start.wav',
     'scripts\bhm_images\ring_fill.png',
     'scripts\bhm_images\ring_zone.png',
     'scripts\bhm_images\drill.png',
