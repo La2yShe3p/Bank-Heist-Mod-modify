@@ -1,13 +1,16 @@
 ![Bank Heist Mod - rob 8 banks, 9 new ones and the big Sinfrontera vault](images/banner.png)
 
-# Bank Heist Mod 1.1.5
+# Bank Heist Mod 1.1.6
 
 Rob the 8 bank vaults of Leonida yourself, plus 9 new ones. Get a vault kit from Yasmani, cut the bank's alarm,
 wipe the cloud CCTV, drill the vault door in a minigame modelled on the story's heist drill, take the cash
 and get away clean.
 
-**New in 1.1.5: nine more banks.** Fleeca, Lombank, ShoreFront, Gibson Brothers and Druthers, each with money of its own in
-the vault, and an important crash fix.
+**New in 1.1.6: fewer crashes in the vaults.** A Low-spec PC switch, more room for other mods, key cards that light up in
+Focus Mode, guards who stay down, and better Chinese texts. The full list is in [CHANGELOG.md](CHANGELOG.md).
+
+**Nine new banks since 1.1.5:** Fleeca, Lombank, ShoreFront, Gibson Brothers and Druthers, each with money of its own in
+the vault.
 
 **The Sinfrontera National Bank.** The city's main bank is a heist of its own: key cards, guards, an alarm
 on the roof, a server room and a vault in the basement full of marked bills. See
@@ -53,7 +56,7 @@ All banks and Yasmani's store are built in: there is nothing to set up or map.
      .m4a, .flac or .wma), or say no and there is no music. The mod brings none. To add, change or remove the song
      later, run Install.bat again.
 5. Start the game as usual. `vise.log` next to the runner (usually `bin\vise.log`) should show
-   `Bank Heist Mod v1.1.5 loaded` and `bhm-alarm-guard: vault alarm hook active`.
+   `Bank Heist Mod v1.1.6 loaded` and `bhm-alarm-guard: vault alarm hook active`.
 
 Manual install: copy the CONTENTS of the zip's `bin` folder into the folder where VISE sits (usually the game's
 `bin` folder; VODKA: the folder with `vodka.exe`). It only adds `scripts\bhm.luau`, two files `scripts\lib\bhm_*.luau`, `scripts\bhm_sounds\`,
@@ -115,7 +118,8 @@ time and nothing happens. A silencer or a stun gun is only heard close by.
 4. **Find a blank card** and write it into a **server card** at the PC. It opens the server room.
 5. **Wipe the recordings** in the server room (mirror puzzle).
 6. **Open the vault in the basement** with the breaching charge, take the marked bills and get away. One press takes a whole
-   stack, and at this bank a bag holds more than usual.
+   stack, and at this bank a bag holds more than usual. The small vault upstairs has a door you drill like the others, and its
+   money is there once the door is drilled.
 
 Skipping the alarm or the cameras is possible, but you will have the police after you. After a robbery the bank is closed
 for 3 game days (a clock on the map shows it), then the money is back.
@@ -139,6 +143,8 @@ for 3 game days (a clock on the map shows it), then the money is back.
   While it is on, shooting the rack does nothing. Three lost rounds lock it until you have left the bank.
 - **Sinfrontera bank heist** (on by default): off removes the whole big heist, the breaching charge at Yasmani's too.
   Restart the game after changing it.
+- **Low-spec PC** (off by default): the money in the vaults comes one table at a time, the next one fills when the last is almost
+  empty. Turn it on if the game crashes when you walk into a vault.
 - **Bigger bag at the Sinfrontera bank** (on by default): a bag holds up to $140,000 of marked bills from that vault.
 - **Music in the big vault:** plays your own song when you walk into the vault. The game's robbery music rests meanwhile. On when you gave the installer a song,
   otherwise off.
@@ -216,5 +222,5 @@ it before they download. A credit only inside the download (a README or a licens
 that file, like GitHub does. The full text is in LICENSE.txt. It counts from version 1.1.0 on; 1.0.6 and older stay MIT.
 
 Third-party notes: THIRD-PARTY-NOTICES.md. Some features are adapted from Perfect Heist by Raptor Legend (MIT), thank you.
-Thanks to felipecipher (easier drilling, recorded drill sounds) and weihu2 (Simplified Chinese), and to sawcko, La2yShe3p,
-jakekingsly and everybody else who reported bugs.
+Thanks to felipecipher (easier drilling, recorded drill sounds), weihu2 and La2yShe3p (Simplified Chinese), La2yShe3p (key
+cards in Focus Mode), and to sawcko, La2yShe3p, smthnspacey, jakekingsly and everybody else who reported bugs.

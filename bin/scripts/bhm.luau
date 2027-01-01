@@ -4,7 +4,7 @@
 -- (Copyright (c) 2026 Raptor Legend, MIT License).
 
 local RELEASE = true
-local MOD_VERSION = "1.1.5"
+local MOD_VERSION = "1.1.6"
 
 local TR: any = { lang = "en", game = "en", force = nil, fold = false, t0 = 0.0, col = { de = 1, fr = 2, es = 3, zh = 4 },
 	names = { en = "English", de = "Deutsch", fr = "Français", es = "Español", zh = "简体中文" }, order = { "en", "de", "fr", "es", "zh" } }
@@ -119,6 +119,7 @@ local CFG = {
 	big_closed_days = 3,           -- game days the Sinfrontera bank stays closed after you robbed it and got away; then the money is back
 	breach_price = 20000,          -- a breaching charge at Yasmani's (the first one is free)
 	big_bag_max = 140000,          -- dollars of marked bills from the big vault until a bag is full (one stack is $20,000)
+	low_spec = false,              -- true: vault money comes one table at a time (also in VISE's menu)
 	big_bag = true,                -- at the Sinfrontera bank marked bills take less room in the bag (needs bhm-heist.asi)
 	minigame_cctv = false,         -- a mirror puzzle at the server rack instead of shooting it
 	pause_in_missions = true,      -- during a game mission the mod stays out of the way (a robbery already started goes on)
@@ -2635,7 +2636,7 @@ function SLOW.nat_worth(loc: number): ()
 end
 pcall(function() vise.events.on("bhm_heist_bag", function()
 	local T = SLOW.NAT
-	if T.rep == 3 and T.last then T.inbag = T.last T.t = 0.0 else T.fresh = true end
+	if T.rep == 3 and T.last then T.inbag = T.last T.t = 0.0 else T.fresh, T.inbag, T.t = true, 0, 0.0 end
 end) end)
 function SLOW.nat_got(money: number): ()
 	local T = SLOW.NAT
@@ -2704,7 +2705,7 @@ end
 function SLOW.rest_end(why: string): ()
 	local V = SLOW.REST
 	V.at, V.closed = nil, false
-	SLOW.NAT.got, SLOW.NAT.base = 0, nil
+	SLOW.NAT.got, SLOW.NAT.base, SLOW.NAT.inbag, SLOW.NAT.fresh = 0, nil, 0, nil
 	SLOW.vm_done, SLOW.vm_took, SLOW.vm_chk, SLOW.vm_lost_n = {}, {}, {}, {}
 	SLOW.rest_save()
 	SLOW.rest_sign(false)
@@ -2824,6 +2825,14 @@ function SLOW.bag_report(when: string): ()
 	log_(string.format("bags: free places for people %s, ours there %d", okr and tostring(room) or "?", alive))
 	pcall(vise.events.emit, "bhm_heist", { look = "1" })
 end
+function SLOW.bag_hands(ped): number?
+	local set = nat(N.ITEMSET_NEW, false)
+	if not set then return nil end
+	nat(N.CARRIED_ALL, ped, set)
+	local n = tonumber(nat(N.ITEMSET_SIZE, set))
+	nat(N.ITEMSET_FREE, set)
+	return n
+end
 function SLOW.nat_tick(dt: number, x: number, y: number, z: number): ()
 	local T = SLOW.NAT
 	T.t -= dt
@@ -2842,6 +2851,14 @@ function SLOW.nat_tick(dt: number, x: number, y: number, z: number): ()
 	if T.rep then
 		T.rep -= 1
 		if T.rep <= 0 then T.rep = nil pcall(SLOW.bag_report, "after $" .. T.got) end
+	end
+	if near and (T.inbag or 0) > 0 and not T.rep then
+		local ped = player()
+		T.none = ped and SLOW.bag_hands(ped) == 0 and (T.none or 0) + 1 or 0
+		if T.none >= 2 then
+			T.inbag, T.none = 0, 0
+			log_("bigger bag: she carries none now, the next one starts empty")
+		end
 	end
 	SLOW.nat_say(SLOW.MARK.id or 0, CFG.big_bag and (x + 960) ^ 2 + (y + 1240) ^ 2 < 10000 and (T.inbag or 0) < CFG.big_bag_max - 20000)
 end
@@ -3668,10 +3685,11 @@ if UI then
 		if SLOW.BANG and SLOW.BANG.t then SLOW.BANG.t -= dt or 0 end
 		pcall(YAS.nav_tick)
 		if FAR.on and UI_KEEP.t <= 0 then return end
-		if not SLOW.game_on then
+		if not SLOW.ui_ready then
 			local ok, n = pcall(vise.native.call, "MISC::GET_FRAME_COUNT", "->i32")
-			if not ok or type(n) ~= "number" then return end
-			SLOW.game_on = true
+			SLOW.ui_wait = (SLOW.ui_wait or 0) + (dt or 0)
+			if (not ok or type(n) ~= "number") and SLOW.ui_wait < 120 then return end
+			SLOW.ui_ready = true
 		end
 		pcall(UI.tick, dt)
 	end)
@@ -3733,7 +3751,7 @@ function SLOW.load_keys(keys: any): ()
 end
 SLOW.DEF_MUSIC = CFG.vault_music
 SLOW.DEF_ALL = { drill_sound_volume = CFG.drill_sound_volume, drill_sound_realistic = CFG.drill_sound_realistic, mg_easy_mode = CFG.mg_easy_mode, minigame_alarm = CFG.minigame_alarm, minigame_cctv = CFG.minigame_cctv,
-	jason_can_drill = CFG.jason_can_drill, big_heist = CFG.big_heist, big_bag = CFG.big_bag, vault_music = CFG.vault_music } :: any
+	jason_can_drill = CFG.jason_can_drill, big_heist = CFG.big_heist, big_bag = CFG.big_bag, vault_music = CFG.vault_music, low_spec = CFG.low_spec } :: any
 function SLOW.reset_all(): ()
 	for k, v in SLOW.DEF do CFG[k] = v end
 	for k, v in SLOW.DEF_ALL do CFG[k] = v end
@@ -3742,7 +3760,7 @@ function SLOW.reset_all(): ()
 	if not CFG.vault_music then SLOW.song_stop() end
 	SLOW.lang_set()
 	SLOW.save_settings()
-	for id, k in { story_done = "", mg_easy = "mg_easy_mode", real_sound = "drill_sound_realistic", mg_alarm = "minigame_alarm", mg_cctv = "minigame_cctv", jason = "jason_can_drill", big_heist = "big_heist", big_bag = "big_bag", music = "vault_music" } do
+	for id, k in { story_done = "", mg_easy = "mg_easy_mode", real_sound = "drill_sound_realistic", mg_alarm = "minigame_alarm", mg_cctv = "minigame_cctv", jason = "jason_can_drill", big_heist = "big_heist", big_bag = "big_bag", music = "vault_music", low_spec = "low_spec" } do
 		SLOW.menu_show(id, k ~= "" and CFG[k] == true)
 	end
 	log_("settings: all back to default")
@@ -3756,7 +3774,7 @@ function SLOW.save_settings(): ()
 		if CFG[k] ~= def then keys[k] = { v = CFG[k], file = def } end
 	end
 	pcall(vise.storage.set, "settings", { story_skip = STORY.done, drill_volume = CFG.drill_sound_volume, keys = keys,
-		language = TR.force, mg_easy = CFG.mg_easy_mode, real_sound = CFG.drill_sound_realistic, mg_alarm = CFG.minigame_alarm, mg_cctv = CFG.minigame_cctv, big_bag = CFG.big_bag, jason = CFG.jason_can_drill,
+		language = TR.force, mg_easy = CFG.mg_easy_mode, real_sound = CFG.drill_sound_realistic, mg_alarm = CFG.minigame_alarm, mg_cctv = CFG.minigame_cctv, big_bag = CFG.big_bag, low_spec = CFG.low_spec, jason = CFG.jason_can_drill,
 		big_heist = CFG.big_heist, music = CFG.vault_music ~= SLOW.DEF_MUSIC and { v = CFG.vault_music, file = SLOW.DEF_MUSIC } or nil })
 end
 function SLOW.vol_label(): string
@@ -3774,7 +3792,7 @@ function SLOW.relabel(): ()
 	page:set_label("drill_volume", SLOW.vol_label())
 	page:set_label("language", SLOW.lang_label())
 	for _, m in { { "story_done", "Skip the mission check (VCIA Takedown done)" }, { "give_kit", "Give me the vault kit now" },
-		{ "mg_easy", "Easier vault drilling" }, { "real_sound", "Realistic drill sounds" }, { "mg_alarm", "Minigame: vault alarm" }, { "mg_cctv", "Minigame: camera recordings" }, { "jason", "Jason can drill too" }, { "big_heist", "Sinfrontera bank heist" }, { "big_bag", "Bigger bag at the Sinfrontera bank" }, { "music", "Music in the big vault" }, { "key_reset", "Reset keys and buttons" }, { "reset_all", "Reset all settings" }, { "guide", "How this mod works" } } do
+		{ "mg_easy", "Easier vault drilling" }, { "real_sound", "Realistic drill sounds" }, { "mg_alarm", "Minigame: vault alarm" }, { "mg_cctv", "Minigame: camera recordings" }, { "jason", "Jason can drill too" }, { "big_heist", "Sinfrontera bank heist" }, { "big_bag", "Bigger bag at the Sinfrontera bank" }, { "music", "Music in the big vault" }, { "low_spec", "Low-spec PC" }, { "key_reset", "Reset keys and buttons" }, { "reset_all", "Reset all settings" }, { "guide", "How this mod works" } } do
 		page:set_label(m[1], TR.t(m[2]))
 	end
 	for id, d in SLOW.MENU_HELP do
@@ -3793,6 +3811,7 @@ SLOW.MENU_HELP = {
 	big_heist = "The big heist with keycards, guards and the vault in the basement. Off: none of it, and Yasmani sells no breaching charge. Restart the game after changing it.",
 	music = "On: your own song plays when you walk into the big vault. The installer asks for the music file.",
 	big_bag = "On: a bag holds up to $140,000 of marked bills from this bank's vault. Everywhere else it is as in the game. Needs bhm-heist.asi.",
+	low_spec = "On: the money in the vaults comes one table at a time. The next one fills when the last is almost empty. Turn it on if the game crashes in a vault.",
 	mg_cctv = "On: you wipe the recordings at the server rack with a mirror puzzle, shooting it does nothing. Three failed rounds lock it. Off: shoot the rack.",
 	language = "Automatic follows the game's language. Select to change.",
 	key_reset = "Back to the keys in the settings file.",
@@ -3861,6 +3880,7 @@ do
 		if type(saved.mg_alarm) == "boolean" then CFG.minigame_alarm = saved.mg_alarm end
 		if type(saved.jason) == "boolean" then CFG.jason_can_drill = saved.jason end
 		if type(saved.big_bag) == "boolean" then CFG.big_bag = saved.big_bag end
+		if type(saved.low_spec) == "boolean" then CFG.low_spec = saved.low_spec end
 		if type(saved.big_heist) == "boolean" then CFG.big_heist = saved.big_heist end
 		if type(saved.music) == "table" and saved.music.file == SLOW.DEF_MUSIC and type(saved.music.v) == "boolean" then CFG.vault_music = saved.music.v end
 		if type(saved.mg_cctv) == "boolean" then CFG.minigame_cctv = saved.mg_cctv end
@@ -3944,6 +3964,11 @@ do
 				CFG.big_bag = on
 				SLOW.save_settings()
 				log_("settings: bigger bag = " .. tostring(on))
+			end)
+			page:add_toggle("low_spec", "Low-spec PC", SLOW.MENU_HELP.low_spec, CFG.low_spec, function(on: boolean)
+				CFG.low_spec = on
+				SLOW.save_settings()
+				log_("settings: low-spec PC = " .. tostring(on))
 			end)
 			page:add_toggle("music", "Music in the big vault", SLOW.MENU_HELP.music, CFG.vault_music, function(on: boolean)
 				CFG.vault_music = on
@@ -4062,6 +4087,7 @@ function SLOW.menu_tick(dt: number): ()
 		SLOW.menu_show("real_sound", CFG.drill_sound_realistic)
 		SLOW.menu_show("mg_alarm", CFG.minigame_alarm)
 		SLOW.menu_show("mg_cctv", CFG.minigame_cctv)
+		SLOW.menu_show("low_spec", CFG.low_spec)
 		SLOW.menu_show("music", CFG.vault_music)
 		b:sync()
 	end)
@@ -4166,6 +4192,7 @@ function SLOW.heist_tick(ped, x: number, y: number, z: number, dt: number): ()
 	if H.calm <= 0 then return end
 	go("garage", SLOW.gar_tick, ped, x, y, z)
 	go("cards", SLOW.card_tick, ped, x, y, z)
+	pcall(SLOW.card_focus, ped, dt)
 	if not go("wire game", SLOW.wire_tick, ped, x, y, z, dt) then SLOW.WIRE.on = false end
 	pcall(SLOW.reader_lights, x, y, z)
 	go("elevator", SLOW.lift_tick, ped, x, y, z)

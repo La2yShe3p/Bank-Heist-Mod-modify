@@ -1,4 +1,4 @@
--- Bank Heist Mod 1.1.5: a part of bhm.luau, belongs into scripts/lib. Free to use with public credit, see LICENSE.txt.
+-- Bank Heist Mod 1.1.6: a part of bhm.luau, belongs into scripts/lib. Free to use with public credit, see LICENSE.txt.
 return function(E: any): ()
 local ACQ = E.ACQ
 local ANIM_BLEND = E.ANIM_BLEND
@@ -141,11 +141,11 @@ SLOW.BUILT.heist_marks = {
 	{door_id="0x78BC048F40BFE264",h=2.7913,kind="door_obj",model="0x6C67DA0C1DDA48AF",role="open",x=-950.152,y=-1255.865,z=4.904},
 	{aim=true,h=5.2455,kind="s1_card",skin="0xC6F5D49ABAC8D1E3",x=-956.186,y=-1253.876,z=13.432},
 	{aim=true,h=1.7448,kind="s1_card",skin="0xC6F5D49ABAC8D1E3",x=-968.898,y=-1253.843,z=13.434},
-	{aim=true,h=5.4933,kind="s1_card",skin="0xC6F5D49ABAC8D1E3",x=-954.624,y=-1249.04,z=9.405},
+	{aim=true,h=5.4933,kind="s1_card",skin="0xC6F5D49ABAC8D1E3",x=-954.109,y=-1249.428,z=9.405},
 	{aim=true,h=5.3895,kind="s1_card",skin="0xC6F5D49ABAC8D1E3",x=-949.898,y=-1237.948,z=9.438},
 	{aim=true,h=3.3054,kind="s3_card",x=-971.281,y=-1238.607,z=-0.366},
 	{aim=true,h=3.3906,kind="s3_card",x=-970.838,y=-1232.538,z=-0.368},
-	{aim=true,h=0.6144,kind="s3_card",x=-963.704,y=-1247.815,z=-0.213},
+	{aim=true,h=0.6144,kind="s3_card",x=-963.931,y=-1247.767,z=-0.174},
 	{door_id="0xC74907AC49F4933E",h=2.7913,kind="door_obj",model="0x274FC1187CE420DE",role="card1",x=-967.604,y=-1242.784,z=-0.176}
 }
 SLOW.BUILT.heist_npcs = { show = true, react = true, list = {
@@ -231,6 +231,20 @@ SLOW.VM_KIND = { [4000] = "0xBDC9610CA967B2BB", [2000] = "0x96CBFC2474941578", [
 function SLOW.vm_key(s: any): string return SLOW.VM_KIND[s.v or 4000] or SLOW.VM_KEY end
 SLOW.CASH = { t = 0.0, out = {}, clean = {}, took = {}, lost = {} } :: any
 function SLOW.vm_took_of(s: any): any return s.own and SLOW.CASH.took or SLOW.vm_took end
+function SLOW.vm_fits(live: number, need: number): boolean
+	if CFG.low_spec then return live <= 10 end
+	return live == 0 or live + need <= SLOW.VM_MAX and live + need + SLOW.made_others() <= SLOW.MADE_MAX
+end
+SLOW.MADE_MAX = 320
+function SLOW.made_others(): number
+	local n = 0
+	for _, L in SLOW.NPC and SLOW.NPC.live or {} do if L.e then n += 1 end end
+	if SLOW.cards then
+		for _ in SLOW.cards.ent or {} do n += 1 end
+		for _, P in SLOW.cards.pad or {} do if P.e then n += 1 end end
+	end
+	return n
+end
 function SLOW.vm_need(s: any): number
 	local n = (s.n or 10) * 5
 	for _ in SLOW.vm_took_of(s)[s.id] or {} do n -= 5 end
@@ -428,11 +442,15 @@ function SLOW.vm_put(ped, s: any): number
 		local ox, oy = SLOW.vm_seat(s, pile, 0)
 		local wx, wy = s.x + ox * ch - oy * sh, s.y + ox * sh + oy * ch
 		local g = {} :: { any }
+		for _ = 1, 7200 do
+			if not (SLOW.CODE.on or SLOW.MIR.on) then break end
+			vise.wait(0)
+		end
 		SLOW.vm_trail(string.format("table %d, pile %d", s.id, pile + 1))
 		for round = 1, 6 do
 			for k = #g, 4 do nat(N.CREATE_OBJECT, key, wx, wy, s.z + 0.05 + k * (h + 0.01), false) end
 			tries += 1
-			for _ = 1, 8 do
+			for _ = 1, 45 do
 				vise.wait(0)
 				for _, o in SLOW.scan_near(ped, wx, wy, s.z + 0.12, 0.45) do
 					if #g < 5 and "0x" .. string.upper(string.sub(o.m, 3)) == key and not old[o.e]
@@ -473,8 +491,14 @@ function SLOW.vm_check(ped, s: any): ()
 	local base = SLOW.vm_base[s.id]
 	local all, gone, loose, off = 0, 0, 0, 0
 	local ch, sh = math.cos(s.h), math.sin(s.h)
+	local px, py, pz = nat(N.GET_ENTITY_COORDS, ped, true)
+	local near = type(px) == "number" and dist(px, py, pz, s.x, s.y, s.z) < 3.5
+	if near and SLOW.NAT.rep then return end
 	for _, g in SLOW.sg or {} do
 		if g[1].spot == s.id then
+			if near then
+				for _, o in g do if not vise.native.handle_valid(o.e) or nat(N.ENTITY_EXISTS, o.e) ~= true then return end end
+			end
 			for _, o in g do
 				all += 1
 				if not vise.native.handle_valid(o.e) or nat(N.ENTITY_EXISTS, o.e) ~= true then gone += 1
@@ -487,7 +511,7 @@ function SLOW.vm_check(ped, s: any): ()
 			end
 		end
 	end
-	if c.built then gone += math.max(0, c.need - all) end
+	if c.built then gone += math.max(0, math.min(c.need, SLOW.vm_need(s)) - all) end
 	LOGN.n = 0
 	log_(string.format("vault money: check table %d: %d pieces, %d gone, %d loose, %d out of place, holder %s", s.id, all, gone, loose, off,
 		base and nat(N.ENTITY_EXISTS, base) == true and "ok" or "missing"))
@@ -502,7 +526,12 @@ function SLOW.vm_check(ped, s: any): ()
 end
 function SLOW.vm_open(s: any, x: number, y: number, z: number): boolean
 	local m, V = SLOW.cards.charge, SLOW.BANG
-	if s.z > 2.0 or not m or V.blown or V.t or (MAP.on and MAP.page == "money") then return true end
+	if MAP.on and (MAP.page == "money" or MAP.page == "plan") then return true end
+	if s.z > 2.0 then
+		for i, v in VAULTS do if v.big then return S.robbed[i] == true end end
+		return true
+	end
+	if not m or V.blown or V.t then return true end
 	return SLOW.bang_ratio() > 0.1
 end
 SLOW.VM_KEEP = 80
@@ -517,6 +546,18 @@ function SLOW.vm_tick(ped, x: number, y: number, z: number): ()
 		local okt, last = pcall(vise.storage.get, "vm_trail")
 		LOGN.n = 0
 		if okt and last ~= nil then log_("vault money: the last session ended at " .. tostring(last)) end
+		local okc, cap = pcall(vise.storage.get, "vm_cap")
+		cap = okc and tonumber(cap) or SLOW.VM_MAX
+		local n = okt and tonumber(string.match(tostring(last), "^step %d+: table %d+, pile %d+ %((%d+) pieces out%)")) or nil
+		if n then
+			cap = math.min(cap, math.max(100, math.floor((n - 1) / 50) * 50))
+			pcall(vise.storage.set, "vm_cap", cap)
+			pcall(vise.storage.set, "vm_trail", "seen")
+		end
+		if cap < SLOW.VM_MAX then
+			SLOW.VM_MAX = math.max(100, cap)
+			log_(string.format("vault money: at most %d pieces at once on this PC", SLOW.VM_MAX))
+		end
 	end
 	if not SLOW.vm_clean then
 		SLOW.vm_clean = true
@@ -580,14 +621,15 @@ function SLOW.vm_tick(ped, x: number, y: number, z: number): ()
 	for _, g in SLOW.sg or {} do live += #g end
 	for _, s in spots do
 		local here = math.abs(z - s.z) < 3.0
-		if SLOW.vm_done[s.id] and not here and SLOW.vm_base[s.id] then
+		local shut = here and s.z > 2.0 and not SLOW.vm_open(s, x, y, z)
+		if SLOW.vm_done[s.id] and (not here or shut) and SLOW.vm_base[s.id] then
 			SLOW.vm_busy = true
 			pcall(SLOW.vm_wipe, ped, s)
 			SLOW.stack_save()
 			SLOW.vm_busy = false
 			SLOW.vm_done[s.id], SLOW.vm_chk[s.id] = nil, nil
 			LOGN.n = 0
-			log_(string.format("vault money: table %d put away (other floor), $%d left on it", s.id, SLOW.vm_need(s) * 4000))
+			log_(string.format("vault money: table %d put away (%s), $%d left on it", s.id, shut and "its vault is shut" or "other floor", SLOW.vm_need(s) * 4000))
 			live = 0
 			for _, g in SLOW.sg or {} do live += #g end
 		end
@@ -595,11 +637,11 @@ function SLOW.vm_tick(ped, x: number, y: number, z: number): ()
 		if not SLOW.vm_done[s.id] and here and SLOW.vm_need(s) > 0 and d < bd and SLOW.vm_open(s, x, y, z) then best, bd = s, d end
 	end
 	if not best then return end
-	if live + SLOW.vm_need(best) > SLOW.VM_MAX then
+	if not SLOW.vm_fits(live, SLOW.vm_need(best)) then
 		if SLOW.vm_full ~= live then
 			SLOW.vm_full = live
 			LOGN.n = 0
-			log_(string.format("vault money: table %d waits, %d pieces are out (limit %d)", best.id, live, SLOW.VM_MAX))
+			log_(string.format("vault money: table %d waits, %d pieces and %d other things of ours are out (%s)", best.id, live, SLOW.made_others(), CFG.low_spec and "one table at a time" or "limit " .. SLOW.VM_MAX))
 		end
 		return
 	end
@@ -646,15 +688,17 @@ function SLOW.cash_resting(v: any): boolean
 end
 function SLOW.cash_fill(ped, v: any): number
 	if SLOW.vm_busy then return 0 end
-	SLOW.vm_busy = true
+	local C = SLOW.CASH
+	SLOW.vm_busy, C.wait = true, nil
 	SLOW.CASH.out[SLOW.cash_key(v)] = v
 	local sum = 0
 	for _, m in v.money or {} do
 		if SLOW.vm_base[m.id] or SLOW.vm_need(m) <= 0 then continue end
 		local live, room = 0, SLOW.vm_room()
 		for _, g in SLOW.sg or {} do live += #g end
-		if live + SLOW.vm_need(m) > SLOW.VM_MAX or room and room - SLOW.vm_need(m) - 1 < SLOW.VM_KEEP then
-			log_(string.format("vault money: no room for table %d, %d pieces are out, free places %s", m.id, live, tostring(room)))
+		if not SLOW.vm_fits(live, SLOW.vm_need(m)) or room and room - SLOW.vm_need(m) - 1 < SLOW.VM_KEEP then
+			C.wait = true
+			log_(string.format("vault money: no room yet for table %d, %d pieces are out, free places %s", m.id, live, tostring(room)))
 			break
 		end
 		local ok, n = pcall(SLOW.vm_put, ped, m)
@@ -699,6 +743,13 @@ function SLOW.cash_tick(ped, x: number, y: number, z: number, dt: number): ()
 			if not C.out[k] then SLOW.cash_clear(ped, v) end
 		elseif C.out[k] and d > CFG.leave_radius then SLOW.cash_clear(ped, v)
 		elseif C.out[k] then
+			if C.wait and not (SLOW.CODE.on or SLOW.WIRE.on or SLOW.MIR.on) then
+				local live = 0
+				for _, g in SLOW.sg or {} do live += #g end
+				for _, m in v.money do
+					if not SLOW.vm_base[m.id] and SLOW.vm_need(m) > 0 and SLOW.vm_fits(live, SLOW.vm_need(m)) then SLOW.cash_fill(ped, v) break end
+				end
+			end
 			for _, m in v.money do
 				if SLOW.vm_chk[m.id] then
 					SLOW.vm_busy = true
@@ -762,7 +813,7 @@ function SLOW.big_fresh(why: string): ()
 	LOGN.n = 0
 	log_("big bank: back to the start, " .. why)
 	SLOW.REST.wiped, SLOW.NAT.base = C.wiped == true, nil
-	SLOW.NAT.got = 0
+	SLOW.NAT.got, SLOW.NAT.inbag, SLOW.NAT.fresh = 0, 0, nil
 	C.have, C.open, C.shut, C.try, C.fall = {}, {}, {}, {}, {}
 	for kind in SLOW.CARD_KIND do SLOW.card_mix(kind) end
 	for _, k in { "big_wire", "big_cctv", "big_card" } do SLOW.TRY[k] = nil end
@@ -1203,7 +1254,7 @@ end
 function SLOW.card_spawn(ped, m: any): ()
 	local C = SLOW.cards
 	local key = SLOW.CARD_LOOKS[SLOW.card_look(m)][1]
-	C.try[m.kind] = (C.try[m.kind] or 0) + 1
+	C.try[m.kind] = math.floor(C.try[m.kind] or 0) + 1
 	nat(N.REQ_MODEL, key, false)
 	for _ = 1, 90 do
 		if nat(N.MODEL_LOADED, key) == true then break end
@@ -2038,6 +2089,25 @@ function SLOW.pad_side(best: any, q: any, fx: number, fy: number, side: number):
 	end
 	return nil
 end
+function SLOW.card_focus(ped, dt: number): ()
+	local C = SLOW.cards
+	C.lit, C.lit_t = C.lit or {}, (C.lit_t or 0) - dt
+	if C.lit_t > 0 then return end
+	C.lit_t = 0.1
+	local on = next(C.ent) ~= nil and SLOW.gar_call("0x82569A0F4E9DDC34", "h,i32->b", ped, 1) == true
+	for kind, e in C.lit do
+		if on and C.ent[kind] == e then continue end
+		C.lit[kind] = nil
+		if vise.native.handle_valid(e) and nat(N.ENTITY_EXISTS, e) == true then SLOW.gar_call("0x800ACB87A9587917", "h->", e) end
+	end
+	if not on then return end
+	for kind, e in C.ent do
+		if not C.lit[kind] and vise.native.handle_valid(e) and nat(N.ENTITY_EXISTS, e) == true then
+			SLOW.gar_call("0xEACAFCDC3907E032", "h,i32->", e, 0)
+			C.lit[kind] = e
+		end
+	end
+end
 function SLOW.card_tick(ped, x: number, y: number, z: number): ()
 	local C = SLOW.cards
 	WP.card = WP.card or { id = nil, vi = 0, text = "", want = false, failed = 0.0 }
@@ -2054,8 +2124,12 @@ function SLOW.card_tick(ped, x: number, y: number, z: number): ()
 			if SLOW.REST.closed and C.ent[m.kind] then SLOW.card_drop(m.kind) end
 			local e = C.ent[m.kind]
 			if e and not (vise.native.handle_valid(e) and nat(N.ENTITY_EXISTS, e) == true) then e = nil C.ent[m.kind] = nil end
+			if (C.try[m.kind] or 0) >= 3 and C.try[m.kind] < 9 then
+				C.again = (C.again or 0) + 1
+				if C.again >= 15 then C.again = 0 C.try[m.kind] += 0.5 end
+			end
 			if not near then C.try[m.kind] = nil
-			elseif not e and not C.have[SLOW.CARD_KIND[m.kind]] and not (m.kind == "s3_card" and C.have.card2) and (C.try[m.kind] or 0) < 3 then
+			elseif not e and not C.have[SLOW.CARD_KIND[m.kind]] and not (m.kind == "s3_card" and C.have.card2) and ((C.try[m.kind] or 0) < 3 or C.try[m.kind] % 1 == 0.5) then
 				SLOW.card_spawn(ped, m)
 				return
 			end
@@ -2609,7 +2683,7 @@ function SLOW.npc_walk(n: any, L: any, dt: number): ()
 		end
 	end
 end
-SLOW.EYE = { t = 0.0, shot = 0.0, count = 0, dead = {}, seen_t = 0.0, away = 0.0 } :: any
+SLOW.EYE = { t = 0.0, shot = 0.0, count = 0, dead = {}, done = {}, seen_t = 0.0, away = 0.0 } :: any
 SLOW.EYE_FREE = { public = true, stairs = true, outside = true }
 SLOW.EYE_GUARD = { guard = true, patrol = true, swat = true }
 function SLOW.eye_say(who: any, line: string): ()
@@ -2623,7 +2697,7 @@ function SLOW.eye_reset(why: string): ()
 	for _, n in SLOW.npc_load() do SLOW.npc_drop(n) end
 	P.live, P.t = {}, 0
 	E.alarm, E.who, E.count, E.dead, E.grace, E.seen_t, E.shot = nil, nil, 0, {}, nil, 0.0, 0.0
-	E.call = nil
+	E.call, E.done = nil, {}
 	LOGN.n = 0
 	log_("eyes: back to normal, " .. why)
 end
@@ -2650,7 +2724,7 @@ function SLOW.eye_zone(x: number, y: number, z: number): (boolean, string)
 	return z > 3.0 and z < 8.0, "no room"
 end
 function SLOW.eye_order(ped, n: any, L: any): ()
-	if not SLOW.npc_ok(L.e) then return end
+	if not SLOW.npc_ok(L.e) or L.out then return end
 	local calm = L.sit
 	L.busy, L.sit, L.order_t = true, nil, 6.0
 	nat(N.FREEZE, L.e, false)
@@ -2693,7 +2767,7 @@ function SLOW.eye_back(): ()
 	local n = E.who
 	E.who, E.grace, E.seen_t, E.away = nil, nil, 0.0, 0.0
 	local L = n and SLOW.NPC.live[n]
-	if L and not E.dead[n] then
+	if L and not E.dead[n] and not L.out then
 		L.busy, L.go = nil, nil
 		if not (SLOW.NPC.walk and n.route and #n.route > 0) and not n.chair then SLOW.npc_act(n) end
 	end
@@ -2701,6 +2775,16 @@ end
 SLOW.EYE_TIME = { gun = 3.5, body = 3.5, noise = 2.5, hurt = 2.0 } :: any
 SLOW.EYE_STUN = {} :: any
 for _, w in { "weapon_stungun", "weapon_stungun_mp", "weapon_stungun_01", "weapon_taser", "weapon_pistol_stungun", "weapon_stun_gun" } do SLOW.EYE_STUN[vise.joaat(w)] = true end
+SLOW.HARMLESS = { [vise.joaat("weapon_flashlight")] = true } :: any
+function SLOW.eye_harmless(w: number): boolean
+	if SLOW.HARMLESS[w] == nil then
+		local yes = false
+		for _, h in { "0x895EAD2037ACDCF1", "0x23E46AC6F4B2895F", "0x1BBEF7CF5A536B85" } do yes = yes or SLOW.gar_call(h, "u32->b", w) == true end
+		SLOW.HARMLESS[w] = yes
+		log_(string.format("eyes: in her hand 0x%08X, %s", w, yes and "harmless" or "a weapon"))
+	end
+	return SLOW.HARMLESS[w]
+end
 function SLOW.eye_quiet(ped): boolean
 	local w = nat(N.GET_SELECTED_WEAPON, ped)
 	local sil = SLOW.gar_call("0x272EFAD142263DCA", "h->b", ped) == true
@@ -2724,16 +2808,16 @@ end
 SLOW.DOWN = {
 	{ "0x2BFDD4D201674F42", "incapacitated" }, { "0xD9AFB32292EBFD3B", "downed" }, { "0x153112DE9E89808C", "knocked out" },
 	{ "0x8056C6514B649B62", "dying" }, { "0xD91829BF21492ADE", "writhe" }, { "0xA7E3A4AAB81B1688", "ragdoll" } }
-function SLOW.eye_down(ped, n: any, L: any): boolean
+function SLOW.eye_down(ped, n: any, L: any): (boolean, boolean)
 	if not L.hit then
 		L.hit = SLOW.gar_call("0xEEBC537984918413", "h,h,b,b->b", L.e, ped, true, true) == true or nil
-		if not L.hit then return false end
+		if not L.hit then return false, false end
 	end
-	local down, say = false, ""
-	for _, w in SLOW.DOWN do
-		if SLOW.gar_call(w[1], "h->b", L.e) == true then down = true say ..= " " .. w[2] end
+	local down, hard, say = false, false, ""
+	for i, w in SLOW.DOWN do
+		if SLOW.gar_call(w[1], "h->b", L.e) == true then down, hard = true, hard or i <= 4 say ..= " " .. w[2] end
 	end
-	return down
+	return down, hard
 end
 function SLOW.eye_tick(ped, x: number, y: number, z: number, dt: number): ()
 	local E, P = SLOW.EYE, SLOW.NPC
@@ -2741,7 +2825,7 @@ function SLOW.eye_tick(ped, x: number, y: number, z: number, dt: number): ()
 	local first = SLOW.npc_load()[1]
 	if not first then return end
 	if dist(x, y, z, first.x, first.y, first.z) > CFG.leave_radius * 2 then
-		if E.alarm or E.count > 0 or next(E.dead) ~= nil then SLOW.eye_reset("she left the bank") end
+		if E.alarm or E.count > 0 or next(E.dead) ~= nil or next(E.done) ~= nil then SLOW.eye_reset("she left the bank") end
 		return
 	end
 	if MAP.on or SLOW.npc_adj then return end
@@ -2756,7 +2840,7 @@ function SLOW.eye_tick(ped, x: number, y: number, z: number, dt: number): ()
 	local shot, boom = E.shot > 0, E.boom
 	E.shot, E.boom = math.max(0, E.shot - step), nil
 	local gun = nat(N.GET_SELECTED_WEAPON, ped)
-	local armed = type(gun) == "number" and gun ~= 0 and gun ~= 0xA2719263
+	local armed = type(gun) == "number" and gun ~= 0 and gun ~= 0xA2719263 and not SLOW.eye_harmless(gun)
 	local free, kind = SLOW.eye_zone(x, y, z)
 	local seen = nil
 	local caller = E.call and P.live[E.call]
@@ -2777,8 +2861,24 @@ function SLOW.eye_tick(ped, x: number, y: number, z: number, dt: number): ()
 			SLOW.eye_more(n, L)
 			continue
 		end
-		if SLOW.gar_call("0x4BEC7117B045331C", "h,i32->b", L.e, 0) == true or SLOW.eye_down(ped, n, L) then
+		local down, hard = SLOW.eye_down(ped, n, L)
+		if down or E.done[n] or SLOW.gar_call("0x4BEC7117B045331C", "h,i32->b", L.e, 0) == true then
 			if E.call == n then E.call = nil end
+			if E.who == n then E.who, E.grace, E.seen_t, E.away = nil, nil, 0.0, 0.0 end
+			L.busy, L.go = true, nil
+			if down then
+				L.sit, L.up = nil, nil
+				L.down_t = (L.down_t or 0) + step
+				if L.down_t > (hard and 1.0 or 3.0) and not E.done[n] then
+					E.done[n] = true
+					L.fear = nil
+					LOGN.n = 0
+					log_("eyes: " .. SLOW.npc_name(n) .. " is down and stays out of it")
+				end
+			elseif E.done[n] and not L.up then
+				L.up = true
+				pcall(vise.native.call, "TASK::TASK_COWER", "h,i32,h,i32->", L.e, -1, ped, 0)
+			end
 			if not L.out then
 				L.out = true
 				for _, o in P.live do if o.fear and o.full and o.bad ~= "noise" then o.fear = o.full end end
@@ -2786,7 +2886,7 @@ function SLOW.eye_tick(ped, x: number, y: number, z: number, dt: number): ()
 			end
 			continue
 		end
-		L.out = nil
+		if L.out then L.out, L.down_t, L.fear, L.busy = nil, nil, nil, nil end
 		if E.alarm then
 			L.order_t = (L.order_t or 0) - step
 			if not L.busy then SLOW.eye_order(ped, n, L)
@@ -2935,7 +3035,7 @@ function SLOW.npc_tick(ped, x: number, y: number, z: number, dt: number): ()
 		end
 		if d > 65.0 or rank[n] > 46 then
 			if L then SLOW.npc_drop(n) end
-		elseif d < 45.0 and rank[n] <= 40 and not full and not (L and L.e) and not SLOW.EYE.dead[n] and SLOW.eye_may(n, d) and (L == nil or L.try < 3) and (math.abs(z - n.z) > 1.8 or math.sqrt((x - n.x) ^ 2 + (y - n.y) ^ 2) > (n.chair and 0.5 or 1.1)) then
+		elseif d < 45.0 and rank[n] <= 40 and not full and not (L and L.e) and not SLOW.EYE.dead[n] and not SLOW.EYE.done[n] and SLOW.eye_may(n, d) and (L == nil or L.try < 3) and (math.abs(z - n.z) > 1.8 or math.sqrt((x - n.x) ^ 2 + (y - n.y) ^ 2) > (n.chair and 0.5 or 1.1)) then
 			SLOW.npc_spawn(ped, n)
 			return
 		end

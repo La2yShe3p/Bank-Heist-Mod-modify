@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.1.6
+
+- **New switch in VISE's menu: Low-spec PC** (off by default). The money in the vaults comes one table at a time, and the next
+  one fills when the last is almost empty. Turn it on if the game crashes in a vault.
+- **Crash at the Sinfrontera vault money.** Some PCs go down while the last tables are being filled. The mod now remembers
+  where that happened and keeps fewer pieces out at once from the next start on. You get the same money: the other tables
+  fill up as soon as there is room.
+- **More room for other mods.** The game can only hold about 400 things made by mods and missions together. The staff, the cards
+  and the vault money now stay well below that; the last table fills when there is room.
+- **Vault upstairs:** its $200,000 is only there once you have drilled its door.
+- A vault table is no longer built again while you are taking money from it. That could take a stack out of your hands (#19).
+- One security card and one blank card lie in better places.
+- The money is built more patiently on slow PCs, and waits while the code or mirror minigame is on the screen.
+- **Focus Mode lights up the key cards** at the Sinfrontera bank in light yellow, like the game's own things. Thanks to
+  **La2yShe3p** for the idea and the way to do it (#20).
+- **A guard you put down stays out of it (#18).** One who was only hurt was stood up again after a while, called the alarm
+  without a word and ran. Now he stays down for the rest of the robbery, and if he gets up, he gives up. Thanks to
+  **La2yShe3p**.
+- **Binoculars, a camera, a fishing rod or a flashlight in the hand** no longer count as a weapon for the guards at Sinfrontera.
+- The count for the bigger bag starts from zero when the bank is fresh again, right away with a new bag, and when the full
+  bag was put into a car (part of #19).
+- **A key card that could not appear is tried again**, for example right after a save was loaded in front of the bank. Before,
+  the mod gave up after three seconds (#24).
+- **Better Chinese texts**, with the names the game itself uses. Thanks to **La2yShe3p** (#21).
+- The mod's own lists and prompts now really wait until the game is ready. In 1.1.5 that check did nothing.
+
+Still open: now and then the bigger bag is full after 2 stacks and a new one starts (#19). If it happens to you, please send your
+`vise.log` from that session.
+
 ## 1.1.5
 
 New: **nine more banks.** Two Fleecas, three Lombanks, two ShoreFronts, Gibson Brothers in Capri and Druthers in Belleville.
